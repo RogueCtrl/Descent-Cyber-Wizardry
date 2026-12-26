@@ -37,16 +37,25 @@ export class Modal {
 
     // Create modal container
     this.element = document.createElement('div');
-    this.element.className = this.options.className;
+    const extraClasses = Array.isArray(this.options.classes)
+      ? this.options.classes.join(' ')
+      : this.options.classes || '';
+    this.element.className = [this.options.className || 'modal', extraClasses]
+      .filter(Boolean)
+      .join(' ');
+    if (this.options.id) {
+      this.element.id = this.options.id;
+    }
 
     // Build modal structure
     let modalHTML = '<div class="modal-content">';
 
     // Add header if title provided
-    if (title) {
+    const effectiveTitle = title || this.options.title || null;
+    if (effectiveTitle) {
       modalHTML += `
                 <div class="modal-header">
-                    <h2>${title}</h2>
+                    <h2>${effectiveTitle}</h2>
                 </div>
             `;
     }
@@ -65,6 +74,10 @@ export class Modal {
     // Set up event listeners
     if (this.options.closeOnBackdrop) {
       this.element.addEventListener('click', this.handleBackdropClick);
+    }
+
+    if (typeof this.options.onClose === 'function' && !this.onClose) {
+      this.onClose = this.options.onClose;
     }
 
     return this.element;
@@ -105,33 +118,36 @@ export class Modal {
   }
 
   /**
-   * Hide the modal
+   * Hide the modal cleanly without leaving stale overlapping DOM nodes
    */
   hide(): void {
-    if (!this.isVisible || !this.element) {
+    if (!this.isVisible && !this.element) {
       return;
     }
 
-    // Remove keyboard listeners
+    // Remove keyboard listeners immediately
     document.removeEventListener('keydown', this.handleKeyDown);
 
-    // Trigger animation then remove
-    if (this.element) {
-      this.element.style.opacity = '0';
-    }
-
-    setTimeout(() => {
-      this.destroy();
-    }, 300); // Match CSS transition time
-
+    const elToRemove = this.element;
+    this.element = null;
     this.isVisible = false;
+
+    if (elToRemove) {
+      elToRemove.style.pointerEvents = 'none';
+      elToRemove.style.opacity = '0';
+      setTimeout(() => {
+        if (elToRemove.parentNode) {
+          elToRemove.parentNode.removeChild(elToRemove);
+        }
+      }, 180);
+    }
 
     // Emit hide event
     this.emit('hide');
   }
 
   /**
-   * Destroy the modal and clean up
+   * Destroy the modal and clean up immediately
    */
   destroy(): void {
     if (this.element && this.element.parentNode) {

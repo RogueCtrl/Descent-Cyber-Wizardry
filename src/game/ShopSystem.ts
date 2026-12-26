@@ -12,7 +12,7 @@ export class ShopSystem {
       'Staff',
       'Leather Armor',
       'Small Shield',
-      'Potion of Healing'
+      'Potion of Healing',
     ];
   }
 

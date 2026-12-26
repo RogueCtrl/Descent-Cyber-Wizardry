@@ -29,16 +29,17 @@ export class GameState {
 
     // Define valid state transitions
     this.validTransitions = {
-      loading: ['town', 'playing'],
-      town: ['training-grounds', 'dungeon', 'menu', 'playing'],
-      'training-grounds': ['town', 'character-creation', 'playing'],
-      'character-creation': ['training-grounds'],
-      dungeon: ['playing', 'town'],
-      playing: ['combat', 'menu', 'paused', 'town'],
-      combat: ['playing', 'game-over', 'town'],
-      menu: ['town', 'playing'],
-      paused: ['playing', 'menu'],
-      'game-over': ['town'],
+      loading: ['title', 'town', 'playing'],
+      title: ['town', 'playing', 'training-grounds'],
+      town: ['title', 'training-grounds', 'dungeon', 'menu', 'playing'],
+      'training-grounds': ['town', 'character-creation', 'playing', 'title'],
+      'character-creation': ['training-grounds', 'town'],
+      dungeon: ['playing', 'town', 'title'],
+      playing: ['combat', 'menu', 'paused', 'town', 'title'],
+      combat: ['playing', 'game-over', 'town', 'title'],
+      menu: ['town', 'playing', 'title'],
+      paused: ['playing', 'menu', 'title'],
+      'game-over': ['town', 'title'],
     };
   }
 

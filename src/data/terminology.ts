@@ -188,6 +188,15 @@ export const TERMINOLOGY = {
     enter_dungeon: '🛡️ Enter Dungeon',
     dungeon_icon: '🛡️',
 
+    // Modern HUD labels
+    sector_depth: 'Floor',
+    chronicle_label: 'Chronicle',
+    action_search: 'Search',
+    action_spell: 'Spell',
+    action_item: 'Items',
+    action_rest: 'Rest',
+    action_camp: 'Make Camp',
+
     // Combat States
     no_enemies: 'No Enemies',
     combat_active: 'Combat Active',
@@ -569,6 +578,15 @@ export const TERMINOLOGY = {
     dungeon_warning: 'The corrupted network is dangerous. Failure is possible!',
     enter_dungeon: '⚡ Jack In',
     dungeon_icon: '🌐',
+
+    // Modern HUD labels
+    sector_depth: 'Sector',
+    chronicle_label: 'Chronicle',
+    action_search: 'Scan',
+    action_spell: 'Program',
+    action_item: 'Cache',
+    action_rest: 'Repair',
+    action_camp: 'Establish Camp',
 
     // Combat States
     no_enemies: 'Grid Clear',

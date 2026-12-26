@@ -46,6 +46,18 @@ export class TextManager {
     const oldMode = this.mode;
     this.mode = newMode;
 
+    // Sync CSS design system theme attribute on <html>
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.dataset.theme = newMode;
+    }
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('descent_theme_mode', newMode);
+      }
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
+
     console.log(`TextManager mode changed: ${oldMode} → ${newMode}`);
 
     // Trigger all registered UI refresh callbacks

@@ -5,6 +5,7 @@
   "type": "module",
   "description": "A browser-based Wizardry homage with dual-mode fantasy/cyberpunk aesthetics",
   "scripts": {
+    "start": "node server.mjs",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
@@ -27,6 +28,7 @@
   },
   "license": "MIT",
   "devDependencies": {
+    "@types/three": "^0.188.0",
     "@typescript-eslint/eslint-plugin": "^8.55.0",
     "@typescript-eslint/parser": "^8.54.0",
     "@vitest/ui": "^4.0.18",
@@ -38,5 +40,8 @@
     "typescript": "^5.9.3",
     "vite": "^7.3.1",
     "vitest": "^4.0.18"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
   }
 }

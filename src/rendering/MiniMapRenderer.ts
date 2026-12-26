@@ -334,4 +334,237 @@ export class MiniMapRenderer {
 
     ctx.restore();
   }
+
+  /**
+   * Render a crisp, modern stylized vector minimap (or full-floor automap) onto a dedicated HUD canvas
+   */
+  renderStylized(
+    canvas: HTMLCanvasElement,
+    dungeon: any,
+    theme: 'cyber' | 'classic' = 'cyber',
+    fullFloor: boolean = false
+  ): void {
+    if (!canvas || !dungeon || !dungeon.currentFloorData) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(Math.round(rect.width || canvas.width || 168), 64);
+    const cssH = Math.max(Math.round(rect.height || canvas.height || 168), 64);
+
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    const isCyber = theme === 'cyber';
+    const pal = isCyber
+      ? {
+          bg: '#0c131d',
+          floor: '#1f2e40',
+          wall: '#374c63',
+          wallEdge: '#56728f',
+          door: '#e6b35a',
+          openDoor: '#2a3d52',
+          portalUp: '#45d18c',
+          portalDown: '#38d9c0',
+          treasure: '#f5be4f',
+          enemy: '#e85d5d',
+          boss: '#f5be4f',
+          player: '#38d9c0',
+          fov: 'rgba(56, 217, 192, 0.16)',
+          grid: 'rgba(10, 16, 26, 0.55)',
+        }
+      : {
+          bg: '#181412',
+          floor: '#383028',
+          wall: '#685d4e',
+          wallEdge: '#8a7a63',
+          door: '#eab354',
+          openDoor: '#493e32',
+          portalUp: '#50c988',
+          portalDown: '#62b6cb',
+          treasure: '#f7c954',
+          enemy: '#e05a47',
+          boss: '#f7c954',
+          player: '#eab354',
+          fov: 'rgba(234, 179, 84, 0.16)',
+          grid: 'rgba(18, 14, 10, 0.55)',
+        };
+
+    // Background fill
+    ctx.fillStyle = pal.bg;
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    const floor = dungeon.currentFloorData;
+    const floorNum = dungeon.currentFloor;
+    const playerX = dungeon.playerX;
+    const playerY = dungeon.playerY;
+
+    let tilePx: number;
+    let originX: number;
+    let originY: number;
+    let startX: number;
+    let endX: number;
+    let startY: number;
+    let endY: number;
+
+    if (fullFloor) {
+      const pad = 16;
+      tilePx = Math.floor(
+        Math.min((cssW - pad * 2) / floor.width, (cssH - pad * 2) / floor.height)
+      );
+      originX = Math.floor((cssW - floor.width * tilePx) / 2);
+      originY = Math.floor((cssH - floor.height * tilePx) / 2);
+      startX = 0;
+      endX = floor.width - 1;
+      startY = 0;
+      endY = floor.height - 1;
+    } else {
+      tilePx = Math.max(14, Math.floor(cssW / 10));
+      originX = cssW / 2 - playerX * tilePx - tilePx / 2;
+      originY = cssH / 2 - playerY * tilePx - tilePx / 2;
+      const radius = Math.ceil(cssW / (tilePx * 2)) + 1;
+      startX = Math.max(0, playerX - radius);
+      endX = Math.min(floor.width - 1, playerX + radius);
+      startY = Math.max(0, playerY - radius);
+      endY = Math.min(floor.height - 1, playerY + radius);
+    }
+
+    // Draw explored tiles
+    for (let y = startY; y <= endY; y++) {
+      for (let x = startX; x <= endX; x++) {
+        const key = `${floorNum}:${x}:${y}`;
+        if (!dungeon.exploredTiles || !dungeon.exploredTiles.has(key)) continue;
+
+        let tileType = floor.tiles[y]?.[x] ?? 'wall';
+        if (tileType === 'hidden_door' || tileType === 'secret_passage') {
+          const secretKey = `${floorNum}:${x}:${y}:${tileType}`;
+          if (!dungeon.discoveredSecrets || !dungeon.discoveredSecrets.has(secretKey)) {
+            tileType = 'wall';
+          }
+        }
+
+        const dx = originX + x * tilePx;
+        const dy = originY + y * tilePx;
+
+        if (tileType === 'wall') {
+          ctx.fillStyle = pal.wall;
+          ctx.fillRect(dx, dy, tilePx, tilePx);
+          ctx.strokeStyle = pal.wallEdge;
+          ctx.lineWidth = 0.75;
+          ctx.strokeRect(dx + 0.5, dy + 0.5, tilePx - 1, tilePx - 1);
+        } else {
+          ctx.fillStyle = pal.floor;
+          ctx.fillRect(dx, dy, tilePx, tilePx);
+          ctx.strokeStyle = pal.grid;
+          ctx.lineWidth = 0.6;
+          ctx.strokeRect(dx, dy, tilePx, tilePx);
+
+          const cx = dx + tilePx / 2;
+          const cy = dy + tilePx / 2;
+
+          if (tileType === 'door' || tileType === 'hidden_door' || tileType === 'secret_passage') {
+            ctx.fillStyle = pal.door;
+            ctx.fillRect(dx + 3, cy - 2.5, tilePx - 6, 5);
+          } else if (
+            tileType === 'open_door' ||
+            tileType === 'open_hidden_door' ||
+            tileType === 'open_secret_passage'
+          ) {
+            ctx.strokeStyle = pal.door;
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(dx + 3, dy + 3, tilePx - 6, tilePx - 6);
+          } else if (tileType === 'treasure') {
+            ctx.fillStyle = pal.treasure;
+            ctx.beginPath();
+            ctx.moveTo(cx, dy + 3);
+            ctx.lineTo(dx + tilePx - 3, cy);
+            ctx.lineTo(cx, dy + tilePx - 3);
+            ctx.lineTo(dx + 3, cy);
+            ctx.closePath();
+            ctx.fill();
+          } else if (tileType === 'jack_entry' || tileType === 'stairs_up' || tileType === 'exit') {
+            ctx.fillStyle = pal.portalUp;
+            ctx.beginPath();
+            ctx.moveTo(cx, dy + 3);
+            ctx.lineTo(dx + tilePx - 3, dy + tilePx - 4);
+            ctx.lineTo(dx + 3, dy + tilePx - 4);
+            ctx.closePath();
+            ctx.fill();
+          } else if (tileType === 'jack_deep' || tileType === 'stairs_down') {
+            ctx.fillStyle = pal.portalDown;
+            ctx.beginPath();
+            ctx.moveTo(dx + 3, dy + 4);
+            ctx.lineTo(dx + tilePx - 3, dy + 4);
+            ctx.lineTo(cx, dy + tilePx - 3);
+            ctx.closePath();
+            ctx.fill();
+          }
+        }
+      }
+    }
+
+    // Draw visible monsters on explored tiles
+    if (floor.encounters) {
+      for (const enc of floor.encounters) {
+        if (enc.triggered) continue;
+        if (enc.x < startX || enc.x > endX || enc.y < startY || enc.y > endY) continue;
+        const key = `${floorNum}:${enc.x}:${enc.y}`;
+        if (!dungeon.exploredTiles?.has(key)) continue;
+
+        const mx = originX + enc.x * tilePx + tilePx / 2;
+        const my = originY + enc.y * tilePx + tilePx / 2;
+        ctx.fillStyle = pal.enemy;
+        ctx.beginPath();
+        ctx.arc(mx, my, Math.max(3, tilePx * 0.25), 0, Math.PI * 2);
+        ctx.fill();
+
+        if (enc.type === 'boss') {
+          ctx.strokeStyle = pal.boss;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+      }
+    }
+
+    // Draw player FOV cone + crisp directional chevron
+    const px = originX + playerX * tilePx + tilePx / 2;
+    const py = originY + playerY * tilePx + tilePx / 2;
+    let rot = -Math.PI / 2;
+    if (dungeon.playerDirection === 1) rot = 0;
+    else if (dungeon.playerDirection === 2) rot = Math.PI / 2;
+    else if (dungeon.playerDirection === 3) rot = Math.PI;
+
+    ctx.save();
+    ctx.translate(px, py);
+    ctx.rotate(rot);
+
+    // Subtle vision cone
+    ctx.fillStyle = pal.fov;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, tilePx * 2.1, -Math.PI / 5, Math.PI / 5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Directional chevron
+    const r = Math.max(4.5, tilePx * 0.36);
+    ctx.fillStyle = pal.player;
+    ctx.beginPath();
+    ctx.moveTo(r * 1.15, 0);
+    ctx.lineTo(-r * 0.85, r * 0.78);
+    ctx.lineTo(-r * 0.4, 0);
+    ctx.lineTo(-r * 0.85, -r * 0.78);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    ctx.restore();
+  }
 }

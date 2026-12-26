@@ -16,6 +16,7 @@ import { TeamAssignmentService } from '../game/TeamAssignmentService.ts';
 import { Character } from '../game/Character.ts';
 import { AttributeRoller } from '../utils/AttributeRoller.ts';
 import { ShopSystem } from '../game/ShopSystem.ts';
+import { TextManager } from '../utils/TextManager.ts';
 import type { CharacterData, EncounterData } from '../types/index.ts';
 
 interface PlayerState {
@@ -92,12 +93,44 @@ export class Engine {
   }
 
   /**
+   * Update the atmospheric boot loading screen progress bar
+   */
+  updateBootProgress(percent: number, statusText: string): void {
+    const fill = document.getElementById('boot-progress-fill');
+    const status = document.getElementById('boot-status-text');
+    if (fill) fill.style.width = `${Math.min(100, Math.max(0, percent))}%`;
+    if (status) status.textContent = statusText;
+  }
+
+  hideBootLoadingScreen(): void {
+    const screen = document.getElementById('boot-loading-screen');
+    if (screen) {
+      screen.classList.add('is-hidden');
+    }
+  }
+
+  /**
    * Initialize the game engine and all subsystems
    */
   async initialize(): Promise<void> {
     console.log('Initializing Descent: Cyber Wizardry...');
 
     try {
+      this.updateBootProgress(15, 'Preparing 3D viewport & shaders...');
+
+      // Restore saved aesthetic theme before renderer boots
+      try {
+        const savedTheme = localStorage.getItem('descent_theme_mode');
+        if (savedTheme === 'classic' || savedTheme === 'cyber') {
+          TextManager.mode = savedTheme;
+          document.documentElement.dataset.theme = savedTheme;
+        } else {
+          document.documentElement.dataset.theme = TextManager.mode;
+        }
+      } catch {
+        document.documentElement.dataset.theme = TextManager.mode;
+      }
+
       // Initialize canvas
       this.canvas = document.getElementById('game-canvas') as HTMLCanvasElement;
       this.context = this.canvas?.getContext('2d') || null;
@@ -109,16 +142,24 @@ export class Engine {
       // Initialize core systems
       this.eventSystem = new EventSystem();
       this.gameState = new GameState(this.eventSystem);
-      this.renderer = new Renderer(this.canvas, this.context);
+      const initialTheme = TextManager.getMode() === 'classic' ? 'classic' : 'cyber';
+      this.renderer = new Renderer(this.canvas, this.context, initialTheme);
+      this.renderer.setSize(window.innerWidth, window.innerHeight);
+
+      // Start the render loop immediately so the live 3D corridor breathes behind loading/title!
+      this.start();
+
+      this.updateBootProgress(38, 'Wiring interface & audio synthesis...');
       this.ui = new UI(this.eventSystem);
-      this.ui.gameState = this.gameState; // Pass gameState reference for combat UI
+      this.ui.gameState = this.gameState;
       this.audioManager = new AudioManager();
 
       // Initialize storage and entity systems
-      console.log('Initializing storage and entity systems...');
+      this.updateBootProgress(58, 'Loading dungeon archive & bestiary...');
       await this.initializeEntitySystems();
 
       // Initialize game objects
+      this.updateBootProgress(78, 'Assembling strike team & labyrinth...');
       await this.initializeParty();
       this.dungeon = new Dungeon(this.eventSystem);
       this.combatInterface = new CombatInterface(this.eventSystem, this);
@@ -136,57 +177,113 @@ export class Engine {
       // Track current encounter for victory/defeat handling
       this.currentEncounterLocation = null;
 
-      // Set up event listeners
+      // Set up event listeners & 3D world click/hover interaction
       this.setupEventListeners();
+      this.setupThreeInteraction();
 
-      // Load initial game state
+      // Load saved state info & open polished Title Screen
+      this.updateBootProgress(95, 'Entering corridor...');
       await this.loadInitialState();
 
       // Initialize party display
       this.ui!.updatePartyDisplay(this.party);
 
-      // Check for first-time play and show party setup modal
-      await this.checkFirstTimePlay();
-
-      // Start game loop
-      this.start();
-
-      // Keep window.engine for browser console debugging only
+      // Expose window.engine for debugging & inline UI bindings
       window.engine = this;
+
+      this.updateBootProgress(100, 'Ready');
+      setTimeout(() => this.hideBootLoadingScreen(), 220);
 
       console.log('Game initialized successfully');
     } catch (error: any) {
       console.error('Failed to initialize game:', error);
+      this.hideBootLoadingScreen();
       this.showErrorMessage('Failed to initialize game: ' + error.message);
     }
   }
 
   /**
-   * Check for first-time play and show party setup modal
+   * Launch a fresh 4-hero expedition straight from the Title Screen
+   */
+  async startQuickDiveFromTitle(customName: string = ''): Promise<void> {
+    const isCyber = TextManager.isCyberMode();
+    const partyName = customName.trim() || (isCyber ? 'Vanguard-01' : 'The Lantern Company');
+
+    if (this.audioManager) {
+      this.audioManager.resumeContext();
+      this.audioManager.playSoundEffect('dungeonClick');
+    }
+
+    if (this.party) {
+      this.party.name = partyName;
+      this.party._isTemporary = false;
+      this.party.members = [];
+      this.party.currentLeader = null;
+      await this.generateQuickStartParty();
+      await this.party.save();
+      Storage.setActiveParty(this.party.id);
+      this.ui!.updatePartyDisplay(this.party);
+    }
+
+    try {
+      localStorage.setItem('descent_has_played', 'true');
+    } catch {
+      // Ignore storage error
+    }
+
+    this.ui!.hideTitleScreen();
+    this.ui!.hideCharacterCreation();
+    await this.enterDungeon();
+    this.ui!.addMessage(
+      isCyber
+        ? `${partyName} deployed into Sector 1.`
+        : `${partyName} descends into the first level of the ruins.`,
+      'success'
+    );
+  }
+
+  /**
+   * Continue an existing expedition from the Title Screen
+   */
+  async continueFromTitle(): Promise<void> {
+    if (this.audioManager) {
+      this.audioManager.resumeContext();
+      this.audioManager.playSoundEffect('dungeonClick');
+    }
+
+    this.ui!.hideTitleScreen();
+    if (this.party && this.party.size > 0 && !this.party.inTown) {
+      this.gameState!.setState('playing');
+      this.eventSystem!.emit('dungeon-entered');
+    } else if (this.party && this.party.size > 0) {
+      await this.enterDungeon();
+    } else {
+      this.gameState!.setState('town');
+    }
+  }
+
+  /**
+   * Enter Town Hub directly from the Title Screen
+   */
+  enterTownFromTitle(): void {
+    if (this.audioManager) {
+      this.audioManager.resumeContext();
+      this.audioManager.playSoundEffect('menuClick');
+    }
+    try {
+      localStorage.setItem('descent_has_played', 'true');
+    } catch {
+      // Ignore
+    }
+    this.ui!.hideTitleScreen();
+    this.gameState!.setState('town');
+  }
+
+  /**
+   * Check for first-time play (retained for compatibility)
    */
   async checkFirstTimePlay(): Promise<void> {
-    try {
-      // Check if this is the first time playing
-      const hasPlayedBefore = localStorage.getItem('descent_has_played');
-
-      if (!hasPlayedBefore) {
-        console.log('First time play detected, showing party setup modal...');
-
-        // Show party setup modal
-        return new Promise((resolve) => {
-          const partySetupModal = new PartySetupModal(this.eventSystem);
-          partySetupModal.show((partyName: string) => {
-            console.log(`Party setup completed with name: "${partyName}"`);
-            this.handlePartySetupComplete(partyName, true);
-            resolve(undefined as any);
-          });
-        });
-      } else {
-        console.log('Returning player detected, skipping party setup...');
-      }
-    } catch (error: any) {
-      console.error('Error checking first-time play:', error);
-    }
+    return;
   }
 
   /**
@@ -194,49 +291,29 @@ export class Engine {
    */
   async handlePartySetupComplete(partyName: string, isFirstTimePlay: boolean = false) {
     try {
-      // Set the party name
       if (this.party) {
         this.party!.name = partyName;
 
-        // If this was a temporary party, convert it to permanent
         if (this.party!._isTemporary) {
           this.party!._isTemporary = false;
-          console.log(
-            `Converting temporary party to permanent: ${this.party!.id} (name: "${partyName}")`
-          );
         }
 
-        // Save the party to IndexedDB and set as active
         await this.party!.save();
         Storage.setActiveParty(this.party!.id);
-        console.log(`Party saved and set as active: "${partyName}"`);
-
-        // Update party display
         this.ui!.updatePartyDisplay(this.party);
       }
 
-      // Mark as played before
       localStorage.setItem('descent_has_played', 'true');
 
       if (isFirstTimePlay) {
-        // Generate 4 characters
         await this.generateQuickStartParty();
-
-        // Ensure dungeon interface is fully initialized before entering
         this.ui!.hideCharacterCreation();
         this.initializeDungeonInterface();
-
-        // Enter dungeon directly
         await this.enterDungeon();
-        this.ui!.addMessage('Your Strike Team has been deployed directly into the network.');
       } else {
-        // Now transition to town
         this.gameState!.setState('town');
-        this.ui!.addMessage("You arrive at the town near the Mad Overlord's castle.");
-        this.ui!.addMessage('Visit the Training Grounds to create your party of adventurers.');
       }
 
-      // Emit event for any listeners
       this.eventSystem!.emit('party-setup-complete', { partyName });
     } catch (error: any) {
       console.error('Error handling party setup completion:', error);
@@ -835,38 +912,102 @@ export class Engine {
       this.ui!.hideJackDeepButton();
       this.ui!.hideJackEntryButton();
     });
+
+    // Resize both 3D and 2D viewports smoothly when the browser window resizes
+    this.eventSystem!.on('window-resize', () => {
+      this.resizeCanvasToViewport();
+    });
+
+    // Sync Three.js 3D scene lighting & materials whenever Fantasy/Cyber mode switches
+    TextManager.onModeChange((newMode) => {
+      const visualTheme = newMode === 'classic' ? 'classic' : 'cyber';
+      this.renderer?.setTheme(visualTheme);
+      this.ui?.refreshThemeControls();
+    });
   }
 
   /**
-   * Load initial game state
+   * Enable direct 3D raycast hover & click interaction with doors, chests, and portals
+   */
+  setupThreeInteraction(): void {
+    const threeEl = this.renderer?.viewportThree?.domElement;
+    if (!threeEl) return;
+
+    const tooltip = document.getElementById('world-hover-tooltip');
+
+    threeEl.addEventListener('mousemove', (event: MouseEvent) => {
+      if (!this.gameState?.isState('playing')) {
+        if (tooltip) tooltip.style.display = 'none';
+        threeEl.classList.remove('interactive-hover');
+        return;
+      }
+
+      const hit = this.renderer?.raycastInteractable(event.clientX, event.clientY) ?? null;
+      if (hit && tooltip) {
+        tooltip.textContent = hit.label;
+        tooltip.style.left = `${event.clientX}px`;
+        tooltip.style.top = `${event.clientY}px`;
+        tooltip.style.display = 'block';
+        threeEl.classList.add('interactive-hover');
+      } else {
+        if (tooltip) tooltip.style.display = 'none';
+        threeEl.classList.remove('interactive-hover');
+      }
+    });
+
+    threeEl.addEventListener('mouseleave', () => {
+      if (tooltip) tooltip.style.display = 'none';
+      threeEl.classList.remove('interactive-hover');
+    });
+
+    threeEl.addEventListener('click', (event: MouseEvent) => {
+      if (!this.gameState?.isState('playing')) return;
+      const hit = this.renderer?.raycastInteractable(event.clientX, event.clientY) ?? null;
+      if (!hit) return;
+
+      if (hit.kind === 'door') {
+        const frontTile = this.dungeon?.getTileInFront?.();
+        if (frontTile === 'door' || frontTile === 'hidden_door') {
+          this.eventSystem!.emit('player-action', 'open-door');
+        } else if (frontTile === 'open_door' || frontTile === 'open_hidden_door') {
+          this.eventSystem!.emit('player-action', 'close-door');
+        } else {
+          this.ui!.addMessage('Move closer and face the doorway to open it.', 'system');
+        }
+      } else if (hit.kind === 'treasure') {
+        const curTile = this.dungeon?.getTile(this.dungeon.playerX, this.dungeon.playerY);
+        if (curTile === 'treasure' && this.dungeon) {
+          this.ui!.handleTreasureOpen({
+            x: this.dungeon.playerX,
+            y: this.dungeon.playerY,
+            floor: this.dungeon.currentFloor,
+          });
+        } else {
+          this.ui!.addMessage('Step onto the cache to claim its contents.', 'system');
+        }
+      } else if (hit.kind === 'stairs') {
+        this.handleInteractAction();
+      }
+    });
+  }
+
+  /**
+   * Load initial game state and present the polished Title Screen over the live 3D corridor
    */
   async loadInitialState() {
-    // Check if there's a saved game
     const savedGame = Storage.loadGame();
 
     if (savedGame) {
-      // Load saved game
-      this.gameState!.loadFromSave(savedGame);
-      this.party!.loadFromSave(savedGame.party);
-      this.dungeon!.loadFromSave(savedGame.dungeon);
-
-      this.gameState!.setState('playing');
-      this.ui!.addMessage('Game loaded successfully.');
-    } else {
-      // Check if this is first time play before setting state
-      const hasPlayedBefore = localStorage.getItem('descent_has_played');
-
-      if (!hasPlayedBefore) {
-        // Don't set state to town yet - let checkFirstTimePlay handle it
-        this.ui!.addMessage('Welcome to Descent: Cyber Wizardry!');
-      } else {
-        // Start new game - begin in town
-        this.gameState!.setState('town');
-        this.ui!.addMessage('Welcome to Descent: Cyber Wizardry!');
-        this.ui!.addMessage("You arrive at the town near the Mad Overlord's castle.");
-        this.ui!.addMessage('Visit the Training Grounds to create your party of adventurers.');
+      try {
+        this.party!.loadFromSave(savedGame.party);
+        this.dungeon!.loadFromSave(savedGame.dungeon);
+      } catch (err) {
+        console.warn('Could not hydrate legacy savedGame payload:', err);
       }
     }
+
+    // Always land on the sleek 3D-backed Title Screen so players choose Continue / Quick Dive / Town
+    this.gameState!.setState('title');
   }
 
   /**
@@ -874,22 +1015,38 @@ export class Engine {
    */
   handleStateChange(newState: string) {
     console.log('Game state changed to:', newState);
-    console.log('Party size:', this.party ? this.party!.size : 'no party');
 
-    // Update body class for state-specific styling
-    document.body.className = `game-state-${newState}`;
+    // Update only game-state-* classes so render-mode-wireframe and other modifiers are preserved
+    Array.from(document.body.classList).forEach((cls) => {
+      if (cls.startsWith('game-state-')) {
+        document.body.classList.remove(cls);
+      }
+    });
+    document.body.classList.add(`game-state-${newState}`);
+
+    // Hide title screen whenever leaving title state
+    if (newState !== 'title') {
+      this.ui!.hideTitleScreen();
+    }
 
     // Handle audio transitions
     this.handleAudioTransition(newState);
 
     switch (newState) {
+      case 'title':
+        this.ui!.hideTown();
+        this.ui!.hideTrainingGrounds();
+        this.ui!.hideCharacterCreation();
+        this.ui!.showTitleScreen(this.party);
+        break;
+
       case 'town':
         this.ui!.showTown(this.party as any);
         this.ui!.updatePartyDisplay(this.party);
         break;
 
       case 'training-grounds':
-        this.ui!.hideTown(); // Hide town modal if open
+        this.ui!.hideTown();
         this.ui!.showTrainingGrounds();
         this.ui!.updatePartyDisplay(this.party);
         break;
@@ -900,7 +1057,6 @@ export class Engine {
 
       case 'dungeon':
       case 'playing':
-        console.log('Entering playing/dungeon state - initializing dungeon interface');
         this.ui!.hideCharacterCreation();
         this.ui!.hideTown();
         this.ui!.hideTrainingGrounds();
@@ -955,7 +1111,6 @@ export class Engine {
         break;
 
       default:
-        // Keep current track for other states
         break;
     }
   }
@@ -964,10 +1119,8 @@ export class Engine {
    * Initialize dungeon exploration interface
    */
   initializeDungeonInterface() {
-    // Ensure UI panels are visible
     this.ui!.showDungeonInterface();
 
-    // Initialize player position if not already set
     if (!this.player || !this.player!.position) {
       this.player = {
         position: { x: 10, y: 10, facing: 'north' },
@@ -975,57 +1128,39 @@ export class Engine {
       };
     }
 
-    // Sync player direction with dungeon direction system
     this.syncPlayerDirectionWithDungeon();
-
-    // Enable movement controls
     this.enableMovementControls();
 
-    // Wait for DOM to update display:block before calculating sizing
     requestAnimationFrame(() => {
-      // Resize canvas to fit the viewport
       this.resizeCanvasToViewport();
-
-      // Update viewport with current dungeon view - use renderer directly for now
       this.updateDungeonView();
     });
   }
 
   /**
-   * Resize canvas to fit the viewport
+   * Resize both 3D WebGL viewport and 2D wireframe fallback canvas to fill the window
    */
   resizeCanvasToViewport() {
-    const viewport = document.getElementById('viewport');
-    if (viewport && this.canvas && this.renderer) {
-      const rect = viewport.getBoundingClientRect();
-      console.log(`Resizing canvas to ${rect.width}x${rect.height}`);
-      // Use renderer's setSize method for consistent sizing
-      this.renderer.setSize(rect.width, rect.height);
+    if (this.renderer) {
+      const stageRoot = document.getElementById('stage-root');
+      const width = stageRoot?.clientWidth || window.innerWidth;
+      const height = stageRoot?.clientHeight || window.innerHeight;
+      this.renderer.setSize(width, height);
     }
   }
 
   /**
-   * Update the dungeon 3D view
+   * Update the dungeon 3D view, compass HUD, and contextual prompts
    */
   updateDungeonView() {
-    // Update contextual UI buttons (e.g. Open Door)
     if (this.ui && this.dungeon) {
       this.ui!.updateContextualActions(this.dungeon);
+      this.ui!.updateLocationHud(this.dungeon);
     }
 
-    console.log('updateDungeonView() called');
-    console.log('Dungeon exists:', !!this.dungeon);
-    console.log('Player exists:', !!this.player);
-    console.log('Player position exists:', !!this.player?.position);
-    console.log('Renderer exists:', !!this.renderer);
-
     if (this.dungeon && this.player && this.player!.position) {
-      // Use the renderer's dungeon rendering method
-      console.log('Calling renderer.renderDungeon()...');
       this.renderer!.renderDungeon(this.dungeon, this.party);
     } else {
-      // Fallback to basic dungeon rendering
-      console.log('Using fallback renderBasicDungeon()...');
       this.renderer!.renderBasicDungeon();
     }
   }
@@ -1034,23 +1169,18 @@ export class Engine {
    * Enable movement controls for dungeon exploration
    */
   enableMovementControls() {
-    // Set up keyboard listeners for movement
     this.setupMovementEventListeners();
-
-    // Enable movement buttons
     this.ui!.enableMovementControls();
   }
 
   /**
-   * Setup movement event listeners for dungeon exploration
+   * Setup movement & exploration shortcut listeners (ignores typing inside inputs)
    */
   setupMovementEventListeners() {
-    // Prevent duplicate listeners
     if (this.movementListenersInitialized) {
       return;
     }
 
-    // Button event listeners
     const forwardBtn = document.getElementById('move-forward');
     const backwardBtn = document.getElementById('move-backward');
     const leftBtn = document.getElementById('turn-left');
@@ -1080,8 +1210,15 @@ export class Engine {
       });
     }
 
-    // Keyboard event listeners
     document.addEventListener('keydown', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+
       if (this.gameState!.isState('playing')) {
         switch (event.key) {
           case 'ArrowUp':
@@ -1099,6 +1236,8 @@ export class Engine {
           case 'ArrowLeft':
           case 'a':
           case 'A':
+          case 'q':
+          case 'Q':
             this.eventSystem!.emit('player-action', { type: 'turn', direction: 'left' });
             event.preventDefault();
             break;
@@ -1108,11 +1247,25 @@ export class Engine {
             this.eventSystem!.emit('player-action', { type: 'turn', direction: 'right' });
             event.preventDefault();
             break;
+          case 'e':
+          case 'E':
+            this.eventSystem!.emit('player-action', 'search');
+            event.preventDefault();
+            break;
+          case 'm':
+          case 'M':
+            this.ui!.toggleAutomap();
+            event.preventDefault();
+            break;
+          case 'l':
+          case 'L':
+            this.ui!.toggleLogExpanded();
+            event.preventDefault();
+            break;
         }
       }
     });
 
-    // Mark listeners as initialized to prevent duplicates
     this.movementListenersInitialized = true;
   }
 
@@ -1158,7 +1311,6 @@ export class Engine {
 
     const deltaTime = currentTime - this.lastFrameTime;
 
-    // Only update if enough time has passed (frame limiting)
     if (deltaTime >= this.frameInterval) {
       this.update(deltaTime);
       this.render();
@@ -1173,41 +1325,44 @@ export class Engine {
    * Update game logic
    */
   update(deltaTime: number) {
-    // Update game state
     this.gameState!.update(deltaTime);
 
-    // Update party
     if (this.party) {
       this.party!.update(deltaTime);
     }
 
-    // Update dungeon
     if (this.dungeon) {
       this.dungeon.update(deltaTime);
     }
 
-    // Update UI
     if (this.ui) {
       this.ui!.update(deltaTime);
     }
   }
 
   /**
-   * Render the game
+   * Render the active 3D scene (dungeon, live combat corridor, or atmospheric title/town backdrop)
    */
   render() {
-    // Clear canvas
-    this.context!.clearRect(0, 0, this.canvas!.width, this.canvas!.height);
+    if (this.renderer?.renderMode === 'wireframe') {
+      this.context!.clearRect(0, 0, this.canvas!.width, this.canvas!.height);
+    }
 
-    // Render based on current state
     switch (this.gameState!.currentState) {
       case 'playing':
+      case 'dungeon':
         this.renderer!.renderDungeon(this.dungeon, this.party);
         break;
 
-      case 'combat':
-        this.renderer!.renderCombat();
+      case 'combat': {
+        const combat = this.combatInterface?.combat;
+        const partyMembers = this.party?.members || [];
+        const activeEnemies = combat?.combatants
+          ? combat.combatants.filter((c: any) => !partyMembers.includes(c))
+          : [];
+        this.renderer!.renderCombat(this.dungeon, activeEnemies);
         break;
+      }
 
       case 'character-creation':
         this.renderer!.renderCharacterCreation();
@@ -1505,23 +1660,30 @@ export class Engine {
    * Handle movement actions (forward, backward)
    */
   handleMovementAction(direction: string) {
-    console.log('Handling movement action:', direction);
-
     if (direction === 'forward') {
       if (this.dungeon!.movePlayer && this.dungeon!.movePlayer('forward')) {
-        this.ui!.addMessage('You move forward.');
+        // Silent step — compass & 3D camera motion provide tactile feedback
       } else {
-        this.ui!.addMessage('You cannot move forward - there is a wall in the way.');
+        this.renderer?.triggerBump('forward');
+        const frontTile = this.dungeon?.getTileInFront?.();
+        if (frontTile === 'door' || frontTile === 'hidden_door') {
+          this.ui!.addMessage(
+            'A closed doorway blocks the way. Press Space or click to open.',
+            'info'
+          );
+        } else {
+          this.ui!.addMessage('Blocked by solid structure.', 'system');
+        }
       }
     } else if (direction === 'backward') {
       if (this.dungeon!.movePlayer && this.dungeon!.movePlayer('backward')) {
-        this.ui!.addMessage('You move backward.');
+        // Silent step
       } else {
-        this.ui!.addMessage('You cannot move backward - there is a wall in the way.');
+        this.renderer?.triggerBump('backward');
+        this.ui!.addMessage('Blocked behind you.', 'system');
       }
     }
 
-    // Update the dungeon view after movement
     this.updateDungeonView();
   }
 
@@ -1529,39 +1691,22 @@ export class Engine {
    * Handle turn actions (left, right)
    */
   handleTurnAction(direction: string) {
-    console.log('Handling turn action:', direction);
-
     if (direction === 'left') {
       if (typeof this.dungeon!.turnPlayer === 'function') {
-        console.log('Calling dungeon.turnPlayer(left), before:', this.dungeon!.playerDirection);
         this.dungeon!.turnPlayer('left');
-        console.log('After dungeon.turnPlayer(left):', this.dungeon!.playerDirection);
-        // Sync the player object with dungeon direction
         this.syncPlayerDirectionWithDungeon();
-        this.ui!.addMessage(`You turn left. Now facing ${this.dungeon!.getDirectionName()}.`);
       } else {
-        console.log('Dungeon.turnPlayer not available, using fallback');
-        // Fallback: update player facing directly
         this.updatePlayerFacing('left');
-        this.ui!.addMessage('You turn left.');
       }
     } else if (direction === 'right') {
       if (typeof this.dungeon!.turnPlayer === 'function') {
-        console.log('Calling dungeon.turnPlayer(right), before:', this.dungeon!.playerDirection);
         this.dungeon!.turnPlayer('right');
-        console.log('After dungeon.turnPlayer(right):', this.dungeon!.playerDirection);
-        // Sync the player object with dungeon direction
         this.syncPlayerDirectionWithDungeon();
-        this.ui!.addMessage(`You turn right. Now facing ${this.dungeon!.getDirectionName()}.`);
       } else {
-        console.log('Dungeon.turnPlayer not available, using fallback');
-        // Fallback: update player facing directly
         this.updatePlayerFacing('right');
-        this.ui!.addMessage('You turn right.');
       }
     }
 
-    // Update the dungeon view after turning
     this.updateDungeonView();
   }
 
@@ -1573,13 +1718,6 @@ export class Engine {
 
     const directions = ['north', 'east', 'south', 'west'];
     this.player!.position.facing = directions[this.dungeon!.playerDirection];
-
-    console.log(
-      'Synced player direction:',
-      this.player!.position.facing,
-      'from dungeon direction:',
-      this.dungeon!.playerDirection
-    );
   }
 
   /**
@@ -1606,34 +1744,65 @@ export class Engine {
       return;
     }
 
-    this.ui!.addMessage('You search the area carefully...');
+    this.ui!.addMessage('Scanning the immediate sector...', 'system');
 
     const discoveries = this.dungeon!.searchArea();
 
     if (discoveries.length > 0) {
       discoveries.forEach((discovery) => {
-        this.ui!.addMessage(discovery.message || '');
+        this.ui!.addMessage(discovery.message || 'Hidden detail uncovered!', 'success');
       });
+      this.updateDungeonView();
     } else {
-      this.ui!.addMessage('You find nothing of interest.');
+      this.ui!.addMessage('Nothing unusual found nearby.', 'info');
     }
   }
 
   /**
-   * Handle interaction with special squares
+   * Smart Spacebar / click interact: doors, treasure, portals/exit, or special squares
    */
   handleInteractAction() {
-    if (!this.gameState!.isState('playing')) {
+    if (!this.gameState!.isState('playing') || !this.dungeon) {
       return;
     }
 
-    // Check for special square at current position
-    const special = (this.dungeon!.currentFloorData as any).specialSquares?.find(
+    // 1. Check closed door directly ahead
+    const frontTile = this.dungeon.getTileInFront?.();
+    if (frontTile === 'door' || frontTile === 'hidden_door') {
+      this.eventSystem!.emit('player-action', 'open-door');
+      return;
+    }
+
+    // 2. Check current tile (treasure, exit, jacks/stairs)
+    const curTile = this.dungeon.getTile(this.dungeon.playerX, this.dungeon.playerY);
+    if (curTile === 'treasure') {
+      this.ui!.handleTreasureOpen({
+        x: this.dungeon.playerX,
+        y: this.dungeon.playerY,
+        floor: this.dungeon.currentFloor,
+      });
+      return;
+    }
+    if (curTile === 'exit') {
+      void this.returnToTown();
+      return;
+    }
+    if (curTile === 'jack_entry' || curTile === 'stairs_up') {
+      this.handleStairsAction('up');
+      return;
+    }
+    if (curTile === 'jack_deep' || curTile === 'stairs_down') {
+      this.handleStairsAction('down');
+      return;
+    }
+
+    // 3. Check for special square at current position
+    const special = (this.dungeon!.currentFloorData as any)?.specialSquares?.find(
       (spec: any) => spec.x === this.dungeon!.playerX && spec.y === this.dungeon!.playerY
     );
 
     if (!special) {
-      this.ui!.addMessage('There is nothing to interact with here.');
+      this.ui!.addMessage('Nothing interactive right here.', 'system');
       return;
     }
 
@@ -2010,9 +2179,8 @@ export class Engine {
       };
     }
 
-    // Check if we're in a valid state to enter dungeon
-    // Allow entry from town state, training-grounds state (AgentOps), combat state (post-combat return), or loading state (Quick Start)
-    const validStates = ['town', 'training-grounds', 'loading'];
+    // Allow entry from town, title, training-grounds, loading, or combat (post-combat return)
+    const validStates = ['town', 'title', 'training-grounds', 'loading'];
     if (postCombatReturn) {
       validStates.push('combat'); // Allow return from combat with casualties
     }
@@ -2025,62 +2193,46 @@ export class Engine {
     }
 
     // All validation passed
-    console.log('Validation passed: Ready to enter dungeon');
     return { valid: true, party: aliveMembers };
   }
 
   /**
    * Actually enter the dungeon (called after confirmation)
-   * @param {boolean} fromAgentOps - Whether the request is coming from AgentOps modal
-   * @param {boolean} postCombatReturn - Whether this is a post-combat return
    */
   async enterDungeon(fromAgentOps = false, postCombatReturn = false) {
-    console.log('Entering dungeon...', { fromAgentOps, postCombatReturn });
     const validation = this.validateDungeonEntry(fromAgentOps, postCombatReturn);
 
     if (validation.valid) {
-      console.log('Dungeon entry validation passed, entering dungeon...');
-
-      // Mark party as leaving town and save to database
       if (this.party) {
         this.party!.leaveTown();
 
         try {
-          // Check if this is a temporary party that needs to be named first
           if (this.party!._isTemporary) {
-            // Show party setup modal to let player name the party before entering dungeon
-            console.log('Temporary party detected, showing party setup modal...');
             await this.showPartySetupForTemporaryParty();
-            return; // Exit early - the modal will call enterDungeon again after completion
+            return;
           } else {
-            // Regular save for existing party
             await this.party!.save();
-            console.log('Party status saved: left town');
           }
         } catch (error: any) {
           console.error('Failed to save party dungeon status:', error);
         }
       }
 
-      this.ui!.hideTown(); // Ensure town modal is closed
+      this.ui!.hideTown();
+      this.ui!.hideTitleScreen();
       if (fromAgentOps) {
-        this.ui!.hideTrainingGrounds(); // Ensure AgentOps modal is closed
+        this.ui!.hideTrainingGrounds();
       }
       this.gameState!.setState('playing');
 
-      // Different behavior for post-combat return vs new entry
       if (postCombatReturn) {
-        this.ui!.addMessage('You continue exploring the corrupted network...');
-        // Note: initializeDungeonInterface() already called by state change to 'playing'
+        this.ui!.addMessage('Continuing expedition...', 'info');
         this.updateDungeonView();
       } else {
-        this.ui!.addMessage('You enter the dungeon...');
-        // Emit event to notify UI of dungeon entry (generates new dungeon)
         this.eventSystem!.emit('dungeon-entered');
       }
     } else {
-      console.log('Dungeon entry validation failed:', validation.reason);
-      this.ui!.addMessage(validation.reason || 'Validation failed');
+      this.ui!.addMessage(validation.reason || 'Validation failed', 'warning');
     }
   }
 
@@ -2088,57 +2240,45 @@ export class Engine {
    * Handle encounter triggered in dungeon
    */
   async handleEncounterTriggered(data: Record<string, any>) {
-    console.log('Encounter triggered:', data);
-
     const { encounter, x, y, floor } = data;
 
-    // Store encounter location for marking as defeated if player wins
     this.currentEncounterLocation = { x, y, floor };
 
-    // Save dungeon state before entering combat
     if (this.dungeon && this.party && this.party!.id) {
       try {
         await this.dungeon.saveToDatabase(this.party!.id);
-        console.log('Dungeon state saved before combat');
       } catch (error: any) {
         console.error('Failed to save dungeon state before combat:', error);
-        // Continue with combat even if save fails
       }
     }
 
-    // Generate combat encounter based on dungeon encounter
     const encounterType = encounter.type === 'boss' ? 'boss' : 'normal';
     const dungeonLevel = floor;
 
-    // Display custom message if available
-    const message = encounter.message || 'You are attacked by monsters!';
-    this.ui!.addMessage(message);
+    const message = encounter.message || 'Hostiles block the corridor!';
+    this.ui!.addMessage(message, 'combat');
 
-    // Start combat through combat interface with specific monster ID if provided
+    // Await encounter initialization so 3D models and HP bars are immediately hydrated
     if (encounter.monsterId) {
-      this.combatInterface!.initiateSpecificCombat(
+      await this.combatInterface!.initiateSpecificCombat(
         this.party,
         encounter.monsterId,
         encounter.message
       );
     } else {
-      this.combatInterface!.initiateCombat(this.party, encounterType, dungeonLevel);
+      await this.combatInterface!.initiateCombat(this.party, encounterType, dungeonLevel);
     }
 
-    // Change game state to combat
+    // Transition to combat (handleStateChange invokes ui.showCombatInterface once)
     this.gameState!.setState('combat');
 
-    // Show the combat interface with encounter message
-    this.ui!.showCombatInterface();
-
-    // Set encounter message if available
     if (encounter.message) {
-      setTimeout(() => {
+      requestAnimationFrame(() => {
         const messageElement = document.getElementById('encounter-message');
         if (messageElement) {
           messageElement.textContent = encounter.message;
         }
-      }, 100);
+      });
     }
   }
 

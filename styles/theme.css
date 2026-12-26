@@ -1,0 +1,358 @@
+/* ==========================================================================
+   DESCENT: CYBER WIZARDRY — Modern Tunic x Vaporum Design System
+   Dual-mode token architecture:
+     html[data-theme="cyber"]   -> Vaporum Vault (Obsidian Slate, Brass & Verdigris Teal)
+     html[data-theme="classic"] -> Tunic Ruins   (Warm Umber, Hammered Gold & Relic Jade)
+   ========================================================================== */
+
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
+
+:root,
+html[data-theme="cyber"] {
+  /* Core Surfaces */
+  --surface-void: #0b1119;
+  --surface-base: #121b27;
+  --surface-raised: #1a2636;
+  --surface-interactive: #223247;
+  --surface-glass: rgba(16, 24, 35, 0.84);
+  --surface-glass-strong: rgba(14, 21, 31, 0.94);
+  --surface-inset: rgba(8, 13, 20, 0.72);
+
+  /* Tactile Hairlines & Specular Bevels */
+  --hairline: rgba(198, 168, 118, 0.2);
+  --hairline-strong: rgba(218, 184, 128, 0.42);
+  --hairline-subtle: rgba(148, 175, 204, 0.14);
+  --bevel-top: inset 0 1px 0 rgba(255, 244, 224, 0.09);
+  --bevel-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+
+  /* Brand & Functional Accents */
+  --accent-primary: #38d9c0;
+  --accent-primary-soft: rgba(56, 217, 192, 0.14);
+  --accent-primary-text: #062520;
+  --accent-warm: #e6b35a;
+  --accent-warm-soft: rgba(230, 179, 90, 0.16);
+
+  /* Semantic Status */
+  --status-healthy: #45d18c;
+  --status-warning: #eab349;
+  --status-danger: #e45b58;
+  --status-info: #5bb7e8;
+
+  /* Typography Colors */
+  --ink-primary: #f2ede3;
+  --ink-secondary: #a8b7c9;
+  --ink-muted: #6c7d92;
+
+  /* Font Families */
+  --font-display: 'Space Grotesk', system-ui, sans-serif;
+  --font-ui: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  /* Elevation & Depth */
+  --shadow-float: 0 14px 34px rgba(3, 8, 16, 0.56), 0 2px 8px rgba(3, 8, 16, 0.36);
+  --shadow-modal: 0 26px 70px rgba(2, 6, 14, 0.78), 0 4px 16px rgba(2, 6, 14, 0.45);
+  --shadow-press: 0 2px 6px rgba(0, 0, 0, 0.45);
+
+  /* Radii */
+  --radius-xs: 4px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+
+  /* Motion */
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --dur-fast: 140ms;
+  --dur-normal: 220ms;
+  --dur-slow: 360ms;
+
+  /* Z-index layers (strictly ordered!) */
+  --z-canvas: 1;
+  --z-vignette: 5;
+  --z-hud: 20;
+  --z-combat-fx: 35;
+  --z-drawer: 60;
+  --z-title: 120;
+  --z-modal: 200;
+  --z-toast: 300;
+  --z-loading: 400;
+
+  /* Legacy variable aliases for backward compatibility with sub-modals */
+  --bg-primary: var(--surface-void);
+  --bg-secondary: var(--surface-base);
+  --bg-tertiary: var(--surface-raised);
+  --bg-panel: var(--surface-glass);
+  --bg-glass: var(--surface-glass-strong);
+  --accent-secondary: var(--accent-warm);
+  --accent-alert: var(--status-danger);
+  --accent-success: var(--status-healthy);
+  --accent-warning: var(--status-warning);
+  --accent-data: var(--accent-warm);
+  --accent-tertiary: var(--status-info);
+  --success: var(--status-healthy);
+  --warning: var(--status-warning);
+  --danger: var(--status-danger);
+  --danger-hover: #c94744;
+  --info: var(--status-info);
+  --text-primary: var(--ink-primary);
+  --text-secondary: var(--ink-secondary);
+  --text-tertiary: var(--ink-muted);
+  --text-muted: var(--ink-muted);
+  --border-primary: var(--hairline);
+  --border-secondary: var(--hairline-subtle);
+  --border-subtle: var(--hairline-subtle);
+  --border-accent: var(--hairline-strong);
+  --border-glow: var(--accent-primary);
+  --glow-primary: rgba(56, 217, 192, 0.24);
+  --glow-secondary: rgba(230, 179, 90, 0.24);
+  --glow-alert: rgba(228, 91, 88, 0.3);
+  --glow-success: rgba(69, 209, 140, 0.28);
+  --font-primary: var(--font-ui);
+  --font-size-xs: 0.72rem;
+  --font-size-sm: 0.82rem;
+  --font-size-base: 0.92rem;
+  --font-size-lg: 1.08rem;
+  --font-size-xl: 1.28rem;
+  --font-size-2xl: 1.6rem;
+  --font-size-3xl: 2.15rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 8px 20px rgba(0, 0, 0, 0.42);
+  --shadow-lg: var(--shadow-float);
+  --shadow-card: var(--shadow-float);
+  --shadow-glow: 0 0 18px var(--glow-primary);
+  --shadow-glow-lg: 0 0 28px var(--glow-primary);
+  --transition-fast: 140ms var(--ease-out);
+  --transition-normal: 220ms var(--ease-out);
+  --transition-slow: 360ms var(--ease-out);
+  --error-bg: rgba(228, 91, 88, 0.16);
+  --error-text: #fca5a5;
+  --info-bg: rgba(91, 183, 232, 0.15);
+  --info-text: #bae6fd;
+  --warning-bg: rgba(234, 179, 73, 0.16);
+  --warning-text: #fde68a;
+}
+
+html[data-theme="classic"] {
+  /* Core Surfaces — Warm Tunic Storybook Ruins */
+  --surface-void: #151217;
+  --surface-base: #1f1b17;
+  --surface-raised: #2a241e;
+  --surface-interactive: #362e26;
+  --surface-glass: rgba(31, 26, 22, 0.87);
+  --surface-glass-strong: rgba(26, 22, 18, 0.95);
+  --surface-inset: rgba(16, 13, 11, 0.72);
+
+  /* Antique Gold Hairlines */
+  --hairline: rgba(224, 184, 112, 0.24);
+  --hairline-strong: rgba(236, 196, 120, 0.48);
+  --hairline-subtle: rgba(210, 188, 152, 0.14);
+  --bevel-top: inset 0 1px 0 rgba(255, 244, 214, 0.11);
+  --bevel-bottom: inset 0 -1px 0 rgba(0, 0, 0, 0.48);
+
+  /* Warm Sunlit Gold & Relic Jade */
+  --accent-primary: #eab354;
+  --accent-primary-soft: rgba(234, 179, 84, 0.17);
+  --accent-primary-text: #221706;
+  --accent-warm: #4fd1a5;
+  --accent-warm-soft: rgba(79, 209, 165, 0.15);
+
+  /* Semantic Status */
+  --status-healthy: #50c988;
+  --status-warning: #ebb044;
+  --status-danger: #de5b4b;
+  --status-info: #62b6cb;
+
+  /* Ink */
+  --ink-primary: #f6efe2;
+  --ink-secondary: #c2b5a2;
+  --ink-muted: #827666;
+
+  /* Storybook Display Serif */
+  --font-display: 'Cinzel', Georgia, serif;
+  --glow-primary: rgba(234, 179, 84, 0.25);
+  --glow-secondary: rgba(79, 209, 165, 0.25);
+}
+
+/* Base Reset */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface-void);
+  color: var(--ink-primary);
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  user-select: none;
+}
+
+input,
+textarea,
+select {
+  user-select: text;
+  font-family: var(--font-ui);
+}
+
+/* Custom slim scrollbars */
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(180, 170, 155, 0.22);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(180, 170, 155, 0.4);
+}
+
+/* Reusable Tactile Surface Utility */
+.tactile-surface {
+  background: var(--surface-glass);
+  backdrop-filter: blur(14px) saturate(1.15);
+  -webkit-backdrop-filter: blur(14px) saturate(1.15);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--bevel-top), var(--bevel-bottom), var(--shadow-float);
+}
+
+/* Tactile Buttons (scoped cleanly — no leaking width:100%!) */
+.btn-modern,
+.btn-primary,
+.btn-secondary,
+.btn-danger,
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 0.88rem;
+  letter-spacing: 0.02em;
+  padding: 0.62rem 1.15rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hairline);
+  cursor: pointer;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+  box-shadow: var(--bevel-top), var(--shadow-press);
+  white-space: nowrap;
+}
+
+.btn-primary {
+  background: var(--accent-primary);
+  color: var(--accent-primary-text);
+  border-color: transparent;
+}
+
+.btn-primary:hover:not(:disabled) {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+  box-shadow: 0 8px 22px var(--glow-primary);
+}
+
+.btn-secondary {
+  background: var(--surface-raised);
+  color: var(--ink-primary);
+  border-color: var(--hairline);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--surface-interactive);
+  border-color: var(--hairline-strong);
+  transform: translateY(-1px);
+}
+
+.btn-danger {
+  background: rgba(228, 91, 88, 0.16);
+  color: #fca5a5;
+  border-color: rgba(228, 91, 88, 0.38);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--status-danger);
+  color: #ffffff;
+  border-color: transparent;
+  transform: translateY(-1px);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--ink-secondary);
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--ink-primary);
+}
+
+.btn-modern:active:not(:disabled),
+.btn-primary:active:not(:disabled),
+.btn-secondary:active:not(:disabled),
+.btn-danger:active:not(:disabled) {
+  transform: translateY(0) scale(0.98);
+}
+
+button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  transform: none !important;
+  filter: none !important;
+}
+
+button:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+
+.kbd-hint {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.35rem;
+  height: 1.35rem;
+  padding: 0 0.32rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+  border-radius: 5px;
+  line-height: 1;
+}

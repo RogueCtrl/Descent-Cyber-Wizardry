@@ -4,9 +4,9 @@ import { ShopSystem } from '../game/ShopSystem';
 const { mockStorage, mockEquipmentSystem } = vi.hoisted(() => {
   return {
     mockStorage: { saveParty: vi.fn().mockResolvedValue(true) },
-    mockEquipmentSystem: { getItemData: vi.fn(), createItemInstance: vi.fn() }
-  }
-})
+    mockEquipmentSystem: { getItemData: vi.fn(), createItemInstance: vi.fn() },
+  };
+});
 
 vi.mock('../utils/Storage.ts', () => ({
   Storage: mockStorage,
@@ -15,7 +15,7 @@ vi.mock('../utils/Storage.ts', () => ({
 vi.mock('../game/Equipment.ts', () => ({
   Equipment: {
     getItemData: vi.fn(),
-  }
+  },
 }));
 
 describe('ShopSystem', () => {
@@ -37,7 +37,7 @@ describe('ShopSystem', () => {
       (Equipment.getItemData as any).mockResolvedValueOnce(null);
 
       const result = await shopSystem.buyItem(mockParty, 'Unknown Item', mockEquipmentSystem);
-      
+
       expect(result.success).toBe(false);
       expect(result.message).toBe('Item not found in database.');
       expect(mockParty.gold).toBe(100);
@@ -49,7 +49,7 @@ describe('ShopSystem', () => {
       (Equipment.getItemData as any).mockResolvedValueOnce({ name: 'Expensive Item', value: 500 });
 
       const result = await shopSystem.buyItem(mockParty, 'Expensive Item', mockEquipmentSystem);
-      
+
       expect(result.success).toBe(false);
       expect(result.message).toBe('Not enough gold.');
       expect(mockParty.gold).toBe(100);
@@ -62,7 +62,7 @@ describe('ShopSystem', () => {
       mockEquipmentSystem.createItemInstance.mockResolvedValueOnce({ name: 'Dagger', value: 10 });
 
       const result = await shopSystem.buyItem(mockParty, 'Dagger', mockEquipmentSystem);
-      
+
       expect(result.success).toBe(true);
       expect(mockParty.gold).toBe(90);
       expect(mockParty.inventory.length).toBe(1);
@@ -86,9 +86,9 @@ describe('ShopSystem', () => {
 
     it('should successfully sell item and add gold', async () => {
       mockParty.inventory = [{ name: 'Short Sword', value: 50 }];
-      
+
       const result = await shopSystem.sellItem(mockParty, 0);
-      
+
       expect(result.success).toBe(true);
       expect(result.price).toBe(25); // 50% of 50
       expect(mockParty.gold).toBe(125);
@@ -107,10 +107,18 @@ describe('ShopSystem', () => {
     it('should calculate 10% fee (min 50) and identify item', async () => {
       // 1000G value -> 100G fee
       mockParty.gold = 200;
-      mockParty.inventory = [{ name: 'Unknown Staff', apparentName: 'Stick', unidentified: true, state: 'UNIDENTIFIED', value: 1000 }];
-      
+      mockParty.inventory = [
+        {
+          name: 'Unknown Staff',
+          apparentName: 'Stick',
+          unidentified: true,
+          state: 'UNIDENTIFIED',
+          value: 1000,
+        },
+      ];
+
       const result = await shopSystem.identifyItem(mockParty, 0);
-      
+
       expect(result.success).toBe(true);
       expect(mockParty.gold).toBe(100); // 200 - 100
       expect(mockParty.inventory[0].identified).toBe(true);
@@ -122,10 +130,12 @@ describe('ShopSystem', () => {
     it('should enforce 50G minimum fee', async () => {
       // 10G value -> 1G fee, but min is 50G
       mockParty.gold = 100;
-      mockParty.inventory = [{ name: 'Unknown Ring', unidentified: true, state: 'UNIDENTIFIED', value: 10 }];
-      
+      mockParty.inventory = [
+        { name: 'Unknown Ring', unidentified: true, state: 'UNIDENTIFIED', value: 10 },
+      ];
+
       const result = await shopSystem.identifyItem(mockParty, 0);
-      
+
       expect(result.success).toBe(true);
       expect(mockParty.gold).toBe(50); // 100 - 50
     });

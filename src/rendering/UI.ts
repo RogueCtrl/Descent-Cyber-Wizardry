@@ -47,6 +47,8 @@ export class UI {
   postCombatReturn!: boolean;
   dungeonEntranceModal: any;
   dungeonCasualtyModal: any;
+  _combatKeydownHandler: ((e: KeyboardEvent) => void) | null = null;
+  _titleListenersBound: boolean = false;
 
   constructor(eventSystem: EventSystem) {
     this.eventSystem = eventSystem;
@@ -199,6 +201,77 @@ export class UI {
       });
     }
 
+    // Modern HUD Quick Tools
+    const hudThemeToggle = document.getElementById('hud-theme-toggle');
+    if (hudThemeToggle) {
+      hudThemeToggle.addEventListener('click', () => {
+        this.toggleTerminologyMode();
+      });
+    }
+
+    const hudRenderToggle = document.getElementById('hud-render-toggle');
+    if (hudRenderToggle) {
+      hudRenderToggle.addEventListener('click', () => {
+        if (this.engine?.renderer) {
+          const nextMode = this.engine.renderer.toggleRenderMode();
+          const label = document.getElementById('hud-render-label');
+          if (label) label.textContent = nextMode === '3d' ? '3D' : 'Wire';
+          this.addMessage(
+            nextMode === '3d'
+              ? 'Switched to Stylized 3D Viewport'
+              : 'Switched to Classic Wireframe Mode',
+            'system'
+          );
+          if (this.engine.dungeon) {
+            this.engine.updateDungeonView();
+          }
+        }
+      });
+    }
+
+    const hudMapToggle = document.getElementById('hud-map-toggle');
+    if (hudMapToggle) {
+      hudMapToggle.addEventListener('click', () => this.toggleAutomap());
+    }
+
+    const minimapCard = document.getElementById('hud-minimap-card');
+    if (minimapCard) {
+      minimapCard.addEventListener('click', () => this.toggleAutomap());
+    }
+
+    const automapClose = document.getElementById('automap-close');
+    if (automapClose) {
+      automapClose.addEventListener('click', () => this.closeAutomap());
+    }
+
+    const automapOverlay = document.getElementById('automap-overlay');
+    if (automapOverlay) {
+      automapOverlay.addEventListener('click', (e) => {
+        if (e.target === automapOverlay) this.closeAutomap();
+      });
+    }
+
+    const hudTownBtn = document.getElementById('hud-town-btn');
+    if (hudTownBtn) {
+      hudTownBtn.addEventListener('click', () => {
+        this.showGameMenu();
+      });
+    }
+
+    const hudLogExpand = document.getElementById('hud-log-expand');
+    if (hudLogExpand) {
+      hudLogExpand.addEventListener('click', () => this.toggleLogExpanded());
+    }
+
+    const contextualPrompt = document.getElementById('contextual-prompt');
+    if (contextualPrompt) {
+      contextualPrompt.addEventListener('click', () => {
+        this.eventSystem.emit('player-action', 'action');
+      });
+    }
+
+    this.refreshThemeControls();
+
     // Keyboard controls
     this.eventSystem.on('keydown', (event: KeyboardEvent) => {
       this.handleKeydown(event);
@@ -229,16 +302,13 @@ export class UI {
         const hasCasualties = (data.casualties || []).length > 0;
 
         if (data.totalDefeat || (!hasDisconnectedCharacters && hasCasualties)) {
-          // Total party kill - no one escaped
           await this.showTotalPartyKillScreen(data.casualties || []);
         } else if (hasDisconnectedCharacters) {
-          // Some characters escaped - show defeat with disconnect info
           await this.showDefeatWithDisconnectScreen(
             data.casualties || [],
             data.disconnectedCharacters || []
           );
         } else {
-          // Fallback to general death screen
           await this.showPartyDeathScreen(data.casualties || [], data.disconnectedCharacters || []);
         }
       }
@@ -247,7 +317,6 @@ export class UI {
     // Character updated event (for real-time HP updates)
     this.eventSystem.on('character-updated', (_data: { character: CharacterData }) => {
       this.refreshCombatDisplay();
-      // Also update the left-side party display
       if (this.engine?.party) {
         this.updatePartyDisplay(this.engine.party);
       }
@@ -255,26 +324,276 @@ export class UI {
   }
 
   /**
-   * Handle keyboard input
+   * Handle global keyboard shortcuts (safe when typing in input fields)
    */
   handleKeydown(event: KeyboardEvent) {
-    switch (event.key) {
-      // Movement keys are handled by Engine.js to prevent duplicate handling
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+    ) {
+      return;
+    }
 
+    const automapOverlay = document.getElementById('automap-overlay');
+    if (automapOverlay && automapOverlay.style.display !== 'none' && event.key === 'Escape') {
+      event.preventDefault();
+      this.closeAutomap();
+      return;
+    }
+
+    switch (event.key) {
       case ' ':
-        event.preventDefault();
-        this.eventSystem.emit('player-action', 'action');
+        if (this.gameState?.isState('playing')) {
+          event.preventDefault();
+          this.eventSystem.emit('player-action', 'action');
+        }
         break;
 
       case 'Escape':
-        event.preventDefault();
-        this.eventSystem.emit('game-menu-toggle');
+        if (this.gameState?.isState('playing')) {
+          event.preventDefault();
+          if (this.modals.gameMenu) {
+            this.hideGameMenu();
+          } else {
+            this.showGameMenu();
+          }
+        }
         break;
     }
   }
 
   /**
-   * Update party display
+   * Show the sleek 3D-backed Title / Launch Screen
+   */
+  showTitleScreen(party: any = null) {
+    const titleEl = document.getElementById('title-screen');
+    if (!titleEl) return;
+
+    this.bindTitleScreenListeners();
+
+    const activeParty = party || this.engine?.party;
+    const hasParty = Boolean(activeParty && activeParty.size > 0 && !activeParty._isTemporary);
+    const continueWrap = document.getElementById('title-continue-wrap');
+    const continueMeta = document.getElementById('title-continue-meta');
+    const quickDiveLabel = document.getElementById('title-quick-dive-label');
+
+    if (continueWrap) {
+      continueWrap.style.display = hasParty ? 'block' : 'none';
+    }
+    if (hasParty && continueMeta) {
+      const alive = activeParty.aliveMembers?.length ?? activeParty.size;
+      continueMeta.textContent = `${activeParty.name || 'Expedition'} · ${alive}/${activeParty.size} Ready`;
+    }
+    if (quickDiveLabel) {
+      quickDiveLabel.textContent = hasParty ? 'New Quick Dive' : 'Quick Dive';
+    }
+
+    this.refreshThemeControls();
+    titleEl.style.display = 'flex';
+  }
+
+  hideTitleScreen() {
+    const titleEl = document.getElementById('title-screen');
+    if (titleEl) {
+      titleEl.style.display = 'none';
+    }
+  }
+
+  bindTitleScreenListeners() {
+    if (this._titleListenersBound) return;
+    this._titleListenersBound = true;
+
+    const cyberBtn = document.getElementById('title-mode-cyber');
+    const classicBtn = document.getElementById('title-mode-classic');
+    const continueBtn = document.getElementById('title-continue-btn');
+    const quickDiveBtn = document.getElementById('title-quick-dive-btn');
+    const townBtn = document.getElementById('title-town-btn');
+    const audioBtn = document.getElementById('title-audio-btn');
+    const nameInput = document.getElementById('title-party-name') as HTMLInputElement | null;
+
+    cyberBtn?.addEventListener('click', () => {
+      if (!TextManager.isCyberMode()) {
+        TextManager.updateMode('cyber');
+      }
+      this.refreshThemeControls();
+    });
+
+    classicBtn?.addEventListener('click', () => {
+      if (TextManager.isCyberMode()) {
+        TextManager.updateMode('classic');
+      }
+      this.refreshThemeControls();
+    });
+
+    continueBtn?.addEventListener('click', () => {
+      this.engine?.continueFromTitle();
+    });
+
+    quickDiveBtn?.addEventListener('click', () => {
+      this.engine?.startQuickDiveFromTitle(nameInput?.value || '');
+    });
+
+    nameInput?.addEventListener('keydown', (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        this.engine?.startQuickDiveFromTitle(nameInput.value || '');
+      }
+    });
+
+    townBtn?.addEventListener('click', () => {
+      this.engine?.enterTownFromTitle();
+    });
+
+    audioBtn?.addEventListener('click', () => {
+      this.toggleAudio();
+      if (audioBtn && this.engine?.audioManager) {
+        audioBtn.textContent = this.engine.audioManager.isEnabled ? 'Audio: On' : 'Audio: Off';
+      }
+    });
+  }
+
+  /**
+   * Sync Title Screen, Top Bar, and Town theme toggle indicators with TextManager.mode
+   */
+  refreshThemeControls() {
+    const isCyber = TextManager.isCyberMode();
+
+    const hudThemeLabel = document.getElementById('hud-theme-label');
+    if (hudThemeLabel) {
+      hudThemeLabel.textContent = isCyber ? 'Cyber' : 'Fantasy';
+    }
+
+    const titleCyber = document.getElementById('title-mode-cyber');
+    const titleClassic = document.getElementById('title-mode-classic');
+    titleCyber?.classList.toggle('active', isCyber);
+    titleClassic?.classList.toggle('active', !isCyber);
+
+    const tagline = document.getElementById('title-tagline');
+    if (tagline) {
+      tagline.textContent = isCyber
+        ? 'Cyber Wizardry — Tactical Vault Crawler'
+        : 'Wizardry Chronicles — Stylized Ruins Crawler';
+    }
+
+    const nameInput = document.getElementById('title-party-name') as HTMLInputElement | null;
+    if (nameInput) {
+      nameInput.placeholder = isCyber
+        ? 'Name your Strike Team (optional)...'
+        : 'Name your Adventuring Party (optional)...';
+    }
+
+    const townThemeLabel = document.getElementById('town-theme-label');
+    if (townThemeLabel) {
+      townThemeLabel.textContent = isCyber ? 'Mode: Cyber Vault' : 'Mode: Classic Ruins';
+    }
+  }
+
+  /**
+   * Update the top floating compass, depth badge, coordinates, and automap title
+   */
+  updateLocationHud(dungeon: any) {
+    if (!dungeon) return;
+
+    const floorVal = document.getElementById('hud-floor-value');
+    if (floorVal) floorVal.textContent = String(dungeon.currentFloor || 1);
+
+    const coordsEl = document.getElementById('hud-coords');
+    if (coordsEl) coordsEl.textContent = `${dungeon.playerX}, ${dungeon.playerY}`;
+
+    const dir = dungeon.playerDirection ?? 0;
+    document.querySelectorAll('#hud-location .compass-dir').forEach((el) => {
+      const d = parseInt(el.getAttribute('data-dir') || '-1', 10);
+      el.classList.toggle('active', d === dir);
+    });
+
+    const automapTitle = document.getElementById('automap-title');
+    if (automapTitle) {
+      const prefix = TextManager.isCyberMode() ? 'Sector' : 'Floor';
+      automapTitle.textContent = `${prefix} ${dungeon.currentFloor || 1} — Cartography`;
+    }
+  }
+
+  toggleAutomap() {
+    const overlay = document.getElementById('automap-overlay');
+    if (!overlay) return;
+    const willOpen = overlay.style.display === 'none' || !overlay.style.display;
+    overlay.style.display = willOpen ? 'grid' : 'none';
+    if (willOpen && this.engine?.renderer && this.engine?.dungeon) {
+      this.engine.renderer.renderHudMinimap(this.engine.dungeon);
+    }
+  }
+
+  closeAutomap() {
+    const overlay = document.getElementById('automap-overlay');
+    if (overlay) overlay.style.display = 'none';
+  }
+
+  toggleLogExpanded() {
+    const shell = document.getElementById('hud-log-shell');
+    const btn = document.getElementById('hud-log-expand');
+    if (!shell) return;
+    const expanded = shell.classList.toggle('expanded');
+    if (btn) {
+      btn.innerHTML = `${expanded ? 'Collapse' : 'Expand'} <span class="kbd-hint">L</span>`;
+    }
+  }
+
+  /**
+   * Spawn a floating 3D-projected damage or status popup over the combat viewport
+   */
+  spawnDamagePopup(
+    text: string,
+    variant: 'damage' | 'crit' | 'miss' | 'heal' | 'enemy-hit' = 'damage'
+  ) {
+    const layer = document.getElementById('combat-fx-layer');
+    if (!layer) return;
+
+    const pos = this.engine?.renderer?.getPrimaryEnemyScreenPosition() || {
+      x: window.innerWidth * 0.5,
+      y: window.innerHeight * 0.42,
+    };
+
+    const el = document.createElement('div');
+    const jitterX = (Math.random() - 0.5) * 64;
+    const jitterY = (Math.random() - 0.5) * 28;
+    const variantClass =
+      variant === 'crit'
+        ? 'is-crit'
+        : variant === 'miss'
+          ? 'is-miss'
+          : variant === 'heal'
+            ? 'is-heal'
+            : variant === 'enemy-hit'
+              ? 'is-enemy-hit'
+              : '';
+    el.className = `dmg-popup ${variantClass}`.trim();
+    el.textContent = text;
+    el.style.left = `${(variant === 'enemy-hit' ? window.innerWidth * 0.5 : pos.x) + jitterX}px`;
+    el.style.top = `${(variant === 'enemy-hit' ? window.innerHeight * 0.72 : pos.y) + jitterY}px`;
+    layer.appendChild(el);
+
+    setTimeout(() => {
+      el.remove();
+    }, 980);
+  }
+
+  getClassGlyph(className: string): string {
+    const map: Record<string, string> = {
+      fighter: '⚔',
+      mage: '✦',
+      priest: '✚',
+      thief: '◈',
+      bishop: '✧',
+      samurai: '⚔',
+      lord: '♛',
+      ninja: '❖',
+    };
+    return map[(className || '').toLowerCase()] || '◈';
+  }
+
+  /**
+   * Update the tactile bottom-center Party Dock
    */
   updatePartyDisplay(party: any) {
     if (!this.partyDisplay) return;
@@ -283,13 +602,12 @@ export class UI {
 
     if (!party || party.size === 0) {
       this.partyDisplay.innerHTML = `
-                <div class="no-party">
-                    <p>No party members</p>
-                    <button id="create-character-btn" class="btn-primary">Create Character</button>
-                </div>
-            `;
+        <div class="no-party">
+          <span>No active heroes</span>
+          <button id="create-character-btn" class="btn-primary" type="button">Recruit Hero</button>
+        </div>
+      `;
 
-      // Add event listener for create character button
       const createBtn = this.partyDisplay.querySelector('#create-character-btn');
       if (createBtn) {
         createBtn.addEventListener('click', () => {
@@ -299,86 +617,78 @@ export class UI {
       return;
     }
 
-    // Create party header
-    const headerElement = document.createElement('div');
-    headerElement.className = 'party-header';
-    const gameState = this.engine?.gameState ?? null;
-    const currentState = gameState ? gameState.currentState : null;
-    const showAddButton =
-      currentState !== 'playing' && currentState !== 'dungeon' && party.size < party.maxSize;
+    const activeActor = this.engine?.combatInterface?.combat?.isActive
+      ? this.engine.combatInterface.combat.getCurrentActor()?.combatant
+      : null;
 
-    headerElement.innerHTML = `
-            <h4>Party (${party.size}/${party.maxSize})</h4>
-            ${showAddButton ? '<button id="add-character-btn" class="btn-small">+</button>' : ''}
-        `;
-    this.partyDisplay.appendChild(headerElement);
-
-    // Add event listener for add character button
-    const addBtn = headerElement.querySelector('#add-character-btn');
-    if (addBtn) {
-      addBtn.addEventListener('click', () => {
-        this.showCharacterCreation();
-      });
-    }
-
-    // Create character list
     if (party.members && Array.isArray(party.members)) {
-      party.members.forEach((character: CharacterData, _index: number) => {
-        const characterElement = document.createElement('div');
-        characterElement.className = `character-summary ${party.currentLeader === character ? 'leader' : ''}`;
-        characterElement.dataset.characterId = character.id;
+      party.members.forEach((character: CharacterData, index: number) => {
+        const isDead =
+          character.status === 'DEAD' ||
+          character.status === 'ASHES' ||
+          character.status === 'LOST' ||
+          (character.currentHP ?? 1) <= 0;
+        const isActiveTurn = activeActor && activeActor.id === character.id;
+        const isLeader = party.currentLeader === character;
 
-        // Calculate HP percentage for health bar
-        const hpPercentage = Math.max(0, Math.round((character.currentHP / character.maxHP) * 100));
+        const characterElement = document.createElement('div');
+        characterElement.className = [
+          'character-summary',
+          isLeader ? 'leader' : '',
+          isActiveTurn ? 'active-turn' : '',
+          isDead ? 'is-dead' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        characterElement.dataset.characterId = character.id;
+        characterElement.title = 'Click to inspect character sheet';
+
+        const hpPercentage = Math.max(
+          0,
+          Math.min(
+            100,
+            Math.round(((character.currentHP || 0) / Math.max(1, character.maxHP || 1)) * 100)
+          )
+        );
         const hpBarClass =
-          hpPercentage > 50 ? 'healthy' : hpPercentage > 25 ? 'wounded' : 'critical';
+          hpPercentage > 55 ? 'healthy' : hpPercentage > 25 ? 'wounded' : 'critical';
+
+        const classLabel = TextManager.getText(
+          `class_${(character.class || '').toLowerCase()}`,
+          character.class || 'Adventurer'
+        );
+        const rowLabel = index < 3 ? 'FRT' : 'BCK';
 
         characterElement.innerHTML = `
-                <div class="character-header">
-                    <div class="character-name">${character.name}</div>
-                    <div class="character-level">Lvl ${character.level}</div>
-                </div>
-                <div class="character-info">
-                    <div class="character-race-class">${TextManager.getText(`race_${character.race.toLowerCase()}`, character.race)} ${TextManager.getText(`class_${character.class.toLowerCase()}`, character.class)}</div>
-                    <div class="character-hp">
-                        <div class="hp-bar-container">
-                            <div class="hp-bar ${hpBarClass}" style="width: ${hpPercentage}%"></div>
-                        </div>
-                        <div class="hp-text">${character.currentHP}/${character.maxHP}</div>
-                    </div>
-                    <div class="character-status ${character.status?.toLowerCase() || 'ok'}">${character.status || 'OK'}</div>
-                </div>
-                <div class="character-actions">
-                    <button class="btn-tiny" onclick="engine.ui.selectCharacter('${character.id}')">Select</button>
-                    <button class="btn-tiny" onclick="engine.ui.viewCharacter('${character.id}')">View</button>
-                </div>
-            `;
+          <div class="character-header">
+            <div class="character-identity">
+              <span class="class-emblem" aria-hidden="true">${this.getClassGlyph(character.class)}</span>
+              <div class="character-name">${character.name}</div>
+            </div>
+            <div class="character-level">L${character.level || 1}</div>
+          </div>
+          <div class="character-race-class">${classLabel}</div>
+          <div class="character-hp">
+            <div class="hp-bar-container">
+              <div class="hp-bar ${hpBarClass}" style="width: ${hpPercentage}%"></div>
+            </div>
+            <div class="hp-meta-row">
+              <span class="hp-text">${character.currentHP}/${character.maxHP}</span>
+              <span class="row-badge">${rowLabel}</span>
+            </div>
+          </div>
+          <div class="character-status ${(character.status || 'ok').toLowerCase()}">${character.status || 'OK'}</div>
+        `;
 
-        // Add click handler for character selection
-        characterElement.addEventListener('click', (e) => {
-          if (!(e.target as any).classList.contains('btn-tiny')) {
-            this.selectCharacter(character.id);
-          }
+        characterElement.addEventListener('click', () => {
+          this.selectCharacter(character.id);
+          this.viewCharacter(character.id);
         });
 
         this.partyDisplay!.appendChild(characterElement);
       });
     }
 
-    // Add party actions only if not in dungeon mode
-    // Reuse gameState and currentState from above
-
-    if (currentState !== 'playing' && currentState !== 'dungeon') {
-      const actionsElement = document.createElement('div');
-      actionsElement.className = 'party-actions';
-      actionsElement.innerHTML = `
-                <button class="btn-small" onclick="engine.ui.showPartyManagement()">Manage Party</button>
-                <button class="btn-small" onclick="engine.ui.showCharacterCreation()">Add Member</button>
-            `;
-      this.partyDisplay!.appendChild(actionsElement);
-    }
-
-    // Update party name display in the status bar
     this.updatePartyNameDisplay(party);
   }
 
@@ -389,10 +699,8 @@ export class UI {
     const partyNameDisplay = document.querySelector('.party-name-display');
     if (partyNameDisplay) {
       const partyName = party ? party.name || 'Unnamed Party' : 'No Active Party';
-      // Update the content with data-text-key for TextManager to handle
       partyNameDisplay.innerHTML = `<span data-text-key="party">Strike Team</span>: ${partyName}`;
 
-      // Apply TextManager to update the terminology
       if (typeof TextManager !== 'undefined') {
         const textElement = partyNameDisplay.querySelector('[data-text-key="party"]');
         if (textElement) {
@@ -406,55 +714,46 @@ export class UI {
    * Select a character as the current leader
    */
   selectCharacter(characterId: string) {
-    // Remove previous selection
-    this.partyDisplay!.querySelectorAll('.character-summary').forEach((el: Element) => {
+    this.partyDisplay?.querySelectorAll('.character-summary').forEach((el: Element) => {
       el.classList.remove('leader');
     });
 
-    // Add selection to clicked character
-    const characterElement = this.partyDisplay!.querySelector(
+    const characterElement = this.partyDisplay?.querySelector(
       `[data-character-id="${characterId}"]`
     );
     if (characterElement) {
       characterElement.classList.add('leader');
     }
 
-    // Emit event for party leader change
     this.eventSystem.emit('party-leader-change', characterId);
-    this.addMessage(
-      `Selected ${characterElement?.querySelector('.character-name')?.textContent || 'character'} as party leader.`
-    );
   }
 
   /**
-   * View character details
+   * Open the real Character Detail Sheet modal when clicking a party card
    */
   viewCharacter(characterId: string) {
-    this.addMessage(`Character sheet for ${characterId} would open here.`);
-    // TODO: Implement character sheet modal
+    if (typeof this.showCharacterDetails === 'function') {
+      this.showCharacterDetails(characterId);
+    }
   }
 
   /**
-   * Show party management interface
+   * Open Strike Team / Party Management modal
    */
   showPartyManagement() {
-    this.addMessage('Party management interface will be implemented in the next update.');
-    // TODO: Implement party management modal
+    this.showStrikeTeamManagement();
   }
 
   /**
-   * Show town center as Dashboard
+   * Show redesigned responsive Tunic x Vaporum Town Hub over the live 3D corridor
    */
   async showTown(party = null) {
-    console.log('UI.showTown() called with party:', party);
-
-    // Hide any existing town modal
     this.hideTown();
 
-    // Use passed party or fallback to engine
     const partyObj = party || (this.engine?.party ?? null);
-    const hasActiveParty = partyObj && partyObj.size > 0;
-    let lastSaveText = 'Never';
+    const hasActiveParty = Boolean(partyObj && partyObj.size > 0);
+    const isCyber = TextManager.isCyberMode();
+    let lastSaveText = 'Ready';
     let charStats: Record<string, any> | null = null;
     let hasCamps = false;
 
@@ -477,102 +776,109 @@ export class UI {
     }
 
     const townContent = `
-            <div class="town-menu">
-                <div class="noise-overlay"></div>
-                <div class="crt-overlay"></div>
-                
-                <!-- Logo Header -->
-                <div class="dashboard-logo">
-                    <img src="assets/gui/game_logo.png" alt="Descent: Cyber Wizardry">
-                </div>
+      <div class="town-menu">
+        <div class="town-header-bar">
+          <div class="town-header-copy">
+            <span class="town-kicker">${isCyber ? 'TACTICAL SANCTUARY' : 'SAFE HAVEN'}</span>
+            <h2 data-text-key="town">${TextManager.getText('town', 'Town Hub')}</h2>
+            <p class="town-subtitle" data-text-key="town_description">${TextManager.getText('town_description', 'Prepare your squad, acquire gear, and descend into the labyrinth.')}</p>
+          </div>
+          <div class="town-header-actions">
+            <button id="terminology-mode-toggle" class="btn-secondary" type="button">
+              <span id="town-theme-label">${isCyber ? 'Mode: Cyber Vault' : 'Mode: Classic Ruins'}</span>
+            </button>
+            <button id="town-return-title-btn" class="btn-ghost" type="button">
+              Title Screen
+            </button>
+          </div>
+        </div>
 
-                <div class="town-container-wrapper">
-                    <!-- Title -->
-                    <div class="town-title">
-                        <h2 data-text-key="town">Town Center</h2>
-                        <p class="town-subtitle" data-text-key="town_description">The bustling hub of Llylgamyn, where adventurers prepare for their descent into the Mad Overlord's maze.</p>
-                    </div>
-
-                    <!-- Main Grid -->
-                    <div class="town-grid-container">
-                        
-                        <!-- Top Row: Training, Dungeon, Trading Post -->
-                        <div class="town-grid-row">
-                            <!-- Training Grounds: Primary large button -->
-                            <div class="town-card primary-action" id="training-grounds-btn">
-                                <div class="card-icon">⚔️</div>
-                                <div class="card-content">
-                                    <h3 data-text-key="training_grounds">Training Grounds</h3>
-                                    <p data-text-key="training_grounds_flavor">Create and manage your party of adventurers</p>
-                                    <div class="card-action-text" data-text-key="initialize_agent">INITIALIZE AGENT</div>
-                                </div>
-                            </div>
-
-                            <div class="town-card-column">
-                                <!-- Dungeon Entrance -->
-                                <div class="town-card" id="dungeon-entrance-btn" ${hasActiveParty ? '' : 'disabled'}>
-                                    <div class="card-icon">🏰</div>
-                                    <div class="card-content">
-                                        <h3 data-text-key="dungeon_entrance">Dungeon Entrance</h3>
-                                        <p data-text-key="dungeon_entrance_flavor">Enter the Mad Overlord's treacherous maze</p>
-                                        <div class="card-action-text ${hasActiveParty ? 'active-text' : 'disabled-text'}">${hasActiveParty ? 'ENTER MAZE' : 'PARTY REQUIRED'}</div>
-                                    </div>
-                                </div>
-
-                                <!-- Trading Post -->
-                                <div class="town-card" id="trading-post-btn" ${hasActiveParty ? '' : 'disabled'}>
-                                    <div class="card-icon">🏬</div>
-                                    <div class="card-content">
-                                        <h3 data-text-key="data_exchange">Trading Post</h3>
-                                        <p data-text-key="data_exchange_flavor">Buy and sell equipment and supplies</p>
-                                        <div class="card-action-text ${hasActiveParty ? 'active-text' : 'disabled-text'}">${hasActiveParty ? 'ENTER SHOP' : 'PARTY REQUIRED'}</div>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Bottom Row: Temple, Camp -->
-                        <div class="town-grid-row dual-cards">
-                            <!-- Temple -->
-                            <div class="town-card disabled" id="temple-btn">
-                                <div class="card-icon">⛪</div>
-                                <div class="card-content">
-                                    <h3 data-text-key="restoration_center">Temple</h3>
-                                    <p data-text-key="restoration_center_flavor">Heal wounds and resurrect fallen heroes</p>
-                                    <div class="card-action-text disabled-text">COMING SOON</div>
-                                </div>
-                            </div>
-
-                            <!-- Strike Team Manifest -->
-                            <div class="town-card" id="strike-team-management-btn" ${hasCamps ? '' : 'disabled'}>
-                                <div class="card-icon">⚡</div>
-                                <div class="card-content">
-                                    <h3 data-text-key="party_management">Party Management</h3>
-                                    <p data-text-key="party_management_flavor">Manage and view multiple saved strike teams or lost Agents</p>
-                                    <div class="card-action-text ${hasCamps ? 'active-text' : 'disabled-text'}" data-text-key="manifest_title">STRIKE TEAM MANIFEST</div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Footer Status -->
-                    <div class="party-status-footer">
-                        <div class="status-left">
-                            <span class="status-label">Party Status:</span> 
-                            <span class="status-value ${hasActiveParty ? 'status-active' : 'status-inactive'}">
-                                ${hasActiveParty ? `${partyObj.name} (${partyObj.aliveMembers.length}/${partyObj.size} Active)` : 'No Active Party'}
-                            </span>
-                        </div>
-                        <div class="status-right">
-                            <span class="status-label">Last Save:</span>
-                            <span class="status-value">${lastSaveText}</span>
-                        </div>
-                    </div>
-                </div>
+        <div class="town-grid-container">
+          <!-- Primary Hero Action: Enter Dungeon -->
+          <div class="town-card town-card-hero ${hasActiveParty ? '' : 'disabled'}" id="dungeon-entrance-btn">
+            <div class="town-card-top">
+              <div class="town-card-glyph">❖</div>
+              <span class="town-card-tag">${hasActiveParty ? 'Expedition Ready' : 'Party Required'}</span>
             </div>
-        `;
+            <div class="town-card-body">
+              <h3 data-text-key="dungeon_entrance">${TextManager.getText('dungeon_entrance', 'Dungeon Entrance')}</h3>
+              <p data-text-key="dungeon_entrance_flavor">${TextManager.getText('dungeon_entrance_flavor', 'Descend into the persistent 3D labyrinth.')}</p>
+            </div>
+            <div class="town-card-cta">
+              ${hasActiveParty ? (isCyber ? 'Deploy into Sector 1 →' : 'Descend into Ruins →') : 'Assemble a Party First'}
+            </div>
+          </div>
 
-    // Create and show modal
+          <!-- Primary Hero Action: Training Grounds -->
+          <div class="town-card town-card-hero" id="training-grounds-btn">
+            <div class="town-card-top">
+              <div class="town-card-glyph">⚔</div>
+              <span class="town-card-tag">Roster &amp; Recruitment</span>
+            </div>
+            <div class="town-card-body">
+              <h3 data-text-key="training_grounds">${TextManager.getText('training_grounds', 'Training Grounds')}</h3>
+              <p data-text-key="training_grounds_flavor">${TextManager.getText('training_grounds_flavor', 'Recruit heroes, inspect stats, and build your squad.')}</p>
+            </div>
+            <div class="town-card-cta" data-text-key="initialize_agent">
+              ${TextManager.getText('initialize_agent', 'Manage Heroes')} →
+            </div>
+          </div>
+
+          <!-- Trading Post -->
+          <div class="town-card ${hasActiveParty ? '' : 'disabled'}" id="trading-post-btn">
+            <div class="town-card-top">
+              <div class="town-card-glyph">◈</div>
+              <span class="town-card-tag">${partyObj?.gold ?? 0}G</span>
+            </div>
+            <div class="town-card-body">
+              <h3 data-text-key="data_exchange">${TextManager.getText('data_exchange', 'Trading Post')}</h3>
+              <p data-text-key="data_exchange_flavor">${TextManager.getText('data_exchange_flavor', 'Acquire weapons, armor, and identify mysterious relics.')}</p>
+            </div>
+            <div class="town-card-cta">${hasActiveParty ? 'Open Market →' : 'Party Required'}</div>
+          </div>
+
+          <!-- Strike Team Manifest -->
+          <div class="town-card ${hasCamps ? '' : 'disabled'}" id="strike-team-management-btn">
+            <div class="town-card-top">
+              <div class="town-card-glyph">⚑</div>
+              <span class="town-card-tag">Saved Expeditions</span>
+            </div>
+            <div class="town-card-body">
+              <h3 data-text-key="party_management">${TextManager.getText('party_management', 'Party Management')}</h3>
+              <p data-text-key="party_management_flavor">${TextManager.getText('party_management_flavor', 'Resume camped expeditions or review fallen heroes.')}</p>
+            </div>
+            <div class="town-card-cta">${hasCamps ? 'Open Manifest →' : 'No Saved Camps'}</div>
+          </div>
+
+          <!-- Temple -->
+          <div class="town-card disabled" id="temple-btn">
+            <div class="town-card-top">
+              <div class="town-card-glyph">✚</div>
+              <span class="town-card-tag">Coming Soon</span>
+            </div>
+            <div class="town-card-body">
+              <h3 data-text-key="restoration_center">${TextManager.getText('restoration_center', 'Temple')}</h3>
+              <p data-text-key="restoration_center_flavor">${TextManager.getText('restoration_center_flavor', 'Heal grievous wounds and restore fallen adventurers.')}</p>
+            </div>
+            <div class="town-card-cta">Sanctuary Sealed</div>
+          </div>
+        </div>
+
+        <div class="party-status-footer">
+          <div class="status-left">
+            <span class="status-label">Active Squad</span>
+            <span class="status-value ${hasActiveParty ? 'status-active' : 'status-inactive'}">
+              ${hasActiveParty ? `${partyObj.name} (${partyObj.aliveMembers.length}/${partyObj.size} Active)` : 'No Active Party'}
+            </span>
+          </div>
+          <div class="status-right">
+            <span class="status-label">Archive Sync</span>
+            <span class="status-value">${lastSaveText}</span>
+          </div>
+        </div>
+      </div>
+    `;
+
     this.townModal = new Modal({
       className: 'modal town-modal',
       closeOnEscape: false,
@@ -586,27 +892,24 @@ export class UI {
     this.townModal.create(townContent);
     this.townModal.show();
 
-    // Apply global text manager (if needed, though we hardcoded strict Cyber style here as requested)
     this.applyGlobalTextManager();
-
-    // Add event listeners (re-using existing logic)
     this.setupTownCenterEventListeners(this.townModal.getBody());
   }
 
   /**
-   * Set up event listeners for town center interface
+   * Set up event listeners for the Town Hub
    */
   setupTownCenterEventListeners(viewport: HTMLElement) {
     const trainingBtn = viewport.querySelector('#training-grounds-btn');
     const dungeonBtn = viewport.querySelector('#dungeon-entrance-btn');
     const tradingPostBtn = viewport.querySelector('#trading-post-btn');
     const modeToggleBtn = viewport.querySelector('#terminology-mode-toggle');
-    const exitBtn = viewport.querySelector('#dashboard-exit-btn');
+    const titleBtn = viewport.querySelector('#town-return-title-btn');
 
-    if (exitBtn) {
-      exitBtn.addEventListener('click', () => {
-        // Exit to main menu / game menu
-        this.eventSystem.emit('game-state-change', 'menu');
+    if (titleBtn) {
+      titleBtn.addEventListener('click', () => {
+        this.hideTown();
+        this.engine?.gameState?.setState('title');
       });
     }
 
@@ -631,7 +934,6 @@ export class UI {
     if (tradingPostBtn && !tradingPostBtn.classList.contains('disabled')) {
       tradingPostBtn.addEventListener('click', () => {
         if (this.engine?.audioManager) {
-          // Play standard click sound
           this.engine.audioManager.playSoundEffect('menuClick');
         }
         this.eventSystem.emit('town-location-selected', 'trading-post');
@@ -649,93 +951,65 @@ export class UI {
     }
 
     if (modeToggleBtn) {
-      // Update initial display
-      this.updateModeToggleDisplay(modeToggleBtn);
-
       modeToggleBtn.addEventListener('click', () => {
         this.toggleTerminologyMode();
+        // Refresh Town Hub copy smoothly
+        this.showTown(this.engine?.party ?? null);
       });
     }
   }
 
   /**
-   * Toggle between Fantasy and Cyber terminology modes
+   * Toggle between Fantasy and Cyber visual & terminology modes
    */
   toggleTerminologyMode() {
-    if (typeof TextManager === 'undefined') {
-      console.warn('TextManager not available for mode toggle');
-      return;
-    }
+    if (typeof TextManager === 'undefined') return;
 
-    // Toggle the mode
     TextManager.toggleMode();
+    this.refreshThemeControls();
 
-    // Update the toggle button display
-    const modeToggleBtn = document.querySelector('#terminology-mode-toggle');
-    if (modeToggleBtn) {
-      this.updateModeToggleDisplay(modeToggleBtn);
-    }
-
-    // Show feedback message
     const newMode = TextManager.getMode();
-    const modeLabel = newMode === 'cyber' ? 'Cyber' : 'Fantasy';
-    this.addMessage(`Interface mode switched to ${modeLabel}`, 'info');
-
-    console.log(`Terminology mode switched to: ${newMode}`);
-
-    // Restart town music if currently in town
-    if (this.engine?.audioManager && !this.engine.dungeon) {
-      this.engine.audioManager.playTrack('town');
-    }
+    const modeLabel = newMode === 'cyber' ? 'Cyber Vault' : 'Classic Ruins';
+    this.addMessage(`World theme switched to ${modeLabel}.`, 'system');
   }
 
   /**
-   * Update mode toggle button display
+   * Update mode toggle button display (compatibility helper)
    */
   updateModeToggleDisplay(toggleBtn: Element) {
     if (!toggleBtn || typeof TextManager === 'undefined') return;
-
     const currentMode = TextManager.getMode();
     const modeDisplay = toggleBtn.querySelector('#current-mode-display');
-    const toggleIcon = toggleBtn.querySelector('.toggle-icon');
-
     if (modeDisplay) {
       modeDisplay.textContent = currentMode === 'cyber' ? 'Cyber' : 'Fantasy';
     }
-
-    if (toggleIcon) {
-      toggleIcon.textContent = currentMode === 'cyber' ? '⚡' : '🏰';
-    }
-
-    // Update button styling based on mode
     toggleBtn.className = `mode-toggle-btn ${currentMode}-mode`;
   }
 
   /**
-   * Show/Hide contextual actions based on game state
+   * Update contextual quick-action buttons AND floating center-bottom prompt pill
    */
   updateContextualActions(dungeon: any) {
-    if (!dungeon || !this.controlButtons.openDoor) return;
+    if (!dungeon) return;
 
-    // Check for door interaction
     const tileInFront = dungeon.getTileInFront();
+    const currentTile = dungeon.getTile(dungeon.playerX, dungeon.playerY);
 
-    // Calculate interaction coordinates to check for discovered secrets
     let targetX = dungeon.playerX;
     let targetY = dungeon.playerY;
     switch (dungeon.playerDirection) {
       case 0:
         targetY -= 1;
-        break; // North
+        break;
       case 1:
         targetX += 1;
-        break; // East
+        break;
       case 2:
         targetY += 1;
-        break; // South
+        break;
       case 3:
         targetX -= 1;
-        break; // West
+        break;
     }
 
     let canOpen = false;
@@ -746,7 +1020,6 @@ export class UI {
     } else if (tileInFront === 'open_door') {
       canClose = true;
     } else if (tileInFront === 'hidden_door' || tileInFront === 'secret_passage') {
-      // Only allow opening if discovered
       const secretKey = `${dungeon.currentFloor}:${targetX}:${targetY}:${tileInFront}`;
       if (dungeon.discoveredSecrets && dungeon.discoveredSecrets.has(secretKey)) {
         canOpen = true;
@@ -755,22 +1028,43 @@ export class UI {
       canClose = true;
     }
 
+    if (this.controlButtons.openDoor) {
+      if (canOpen) {
+        this.controlButtons.openDoor.textContent = 'Open Door';
+        this.controlButtons.openDoor.dataset.action = 'open-door';
+        this.controlButtons.openDoor.style.display = 'block';
+      } else if (canClose) {
+        this.controlButtons.openDoor.textContent = 'Close Door';
+        this.controlButtons.openDoor.dataset.action = 'close-door';
+        this.controlButtons.openDoor.style.display = 'block';
+      } else {
+        this.controlButtons.openDoor.style.display = 'none';
+      }
+    }
+
+    // Update the crisp floating Tunic-style center-bottom interaction prompt
+    const promptEl = document.getElementById('contextual-prompt');
+    if (!promptEl) return;
+
+    const isCyber = TextManager.isCyberMode();
+    let promptLabel = '';
     if (canOpen) {
-      // Show Open Door button with flash animation
-      this.controlButtons.openDoor.textContent = 'Open Door';
-      this.controlButtons.openDoor.dataset.action = 'open-door';
-      this.controlButtons.openDoor.style.display = 'block';
-      this.controlButtons.openDoor.classList.add('animate-flash-blue');
-    } else if (canClose) {
-      // Show Close Door button
-      this.controlButtons.openDoor.textContent = 'Close Door';
-      this.controlButtons.openDoor.dataset.action = 'close-door';
-      this.controlButtons.openDoor.style.display = 'block';
-      this.controlButtons.openDoor.classList.remove('animate-flash-blue');
+      promptLabel = isCyber ? 'Open Bulkhead' : 'Open Door';
+    } else if (currentTile === 'treasure') {
+      promptLabel = isCyber ? 'Claim Data Cache' : 'Open Treasure Chest';
+    } else if (currentTile === 'exit') {
+      promptLabel = isCyber ? 'Extract to Town Hub' : 'Exit to Town';
+    } else if (currentTile === 'jack_entry' || currentTile === 'stairs_up') {
+      promptLabel = isCyber ? 'Ascend Uplink' : 'Ascend Stairs';
+    } else if (currentTile === 'jack_deep' || currentTile === 'stairs_down') {
+      promptLabel = isCyber ? 'Descend Deeper' : 'Descend Stairs';
+    }
+
+    if (promptLabel && this.gameState?.isState('playing')) {
+      promptEl.innerHTML = `<span class="kbd-hint">Space</span> <span>${promptLabel}</span>`;
+      promptEl.style.display = 'inline-flex';
     } else {
-      // Hide button
-      this.controlButtons.openDoor.style.display = 'none';
-      this.controlButtons.openDoor.classList.remove('animate-flash-blue');
+      promptEl.style.display = 'none';
     }
   }
 
@@ -3048,85 +3342,80 @@ export class UI {
     const viewport = document.getElementById('viewport');
     if (!viewport) return;
 
-    // IMPORTANT: Move canvas to hidden storage before clearing viewport
-    const canvas = document.getElementById('game-canvas');
-    const canvasStorage = document.getElementById('canvas-storage');
-    if (canvas && canvasStorage) {
-      canvasStorage.appendChild(canvas);
-    }
+    // Hide contextual exploration prompt during combat
+    const promptEl = document.getElementById('contextual-prompt');
+    if (promptEl) promptEl.style.display = 'none';
 
-    // Clear viewport and create combat UI with cyber terminology
+    const isCyber = TextManager.isCyberMode();
+
+    // Transparent floating HUD layered directly over the live 3D combat corridor
     viewport.innerHTML = `
-            <div id="combat-interface" class="combat-interface">
-                <div class="combat-header">
-                    <h2>Grid Engagement</h2>
-                    <div class="encounter-message" id="encounter-message"></div>
-                </div>
-                
-                <!-- Wave Indicator Panel -->
-                <div class="combat-wave-indicator" id="combat-wave-indicator">
-                    <div class="wave-display" id="wave-display">Connecting...</div>
-                </div>
-                
-                <div class="combat-body">
-                    <div class="combat-main-area">
-                        <!-- Monster Visual Panel -->
-                        <div class="combat-monster-visual" id="combat-monster-visual">
-                            <canvas id="monster-portrait-canvas" width="600" height="600" style="display: none;"></canvas>
-                            <div class="monster-ascii-art" id="monster-ascii-art"></div>
-                            <div class="monster-name" id="monster-name"></div>
-                            <div class="monster-status" id="monster-status"></div>
-                        </div>
-                        
-                        <!-- Context Action Box -->
-                        <div class="combat-actions-context" id="combat-actions-context">
-                            <div class="action-context-header" id="action-context-header">
-                                <h3>Select Operation:</h3>
-                            </div>
-                            <div class="action-buttons" id="action-buttons">
-                                <button id="combat-attack" class="combat-action-btn" data-action="attack">
-                                    <span class="action-number">1</span>
-                                    <span class="action-text" data-text-key="combat_fight">⚔️ Execute</span>
-                                </button>
-                                <button id="combat-defend" class="combat-action-btn" data-action="defend">
-                                    <span class="action-number">2</span>
-                                    <span class="action-text" data-text-key="combat_defend">🛡️ Firewall</span>
-                                </button>
-                                <button id="combat-cast-spell" class="combat-action-btn" data-action="cast-spell">
-                                    <span class="action-number">3</span>
-                                    <span class="action-text" data-text-key="combat_spell">🔮 Run Program</span>
-                                </button>
-                                <button id="combat-use-item" class="combat-action-btn" data-action="use-item">
-                                    <span class="action-number">4</span>
-                                    <span class="action-text" data-text-key="combat_item">💊 Use Data</span>
-                                </button>
-                                <button id="combat-run" class="combat-action-btn" data-action="run">
-                                    <span class="action-number">5</span>
-                                    <span class="action-text" data-text-key="combat_run">🏃 Disconnect</span>
-                                </button>
-                            </div>
-                            <div class="action-enemy-turn" id="action-enemy-turn" style="display: none;">
-                                <div class="enemy-turn-info" id="enemy-turn-info">
-                                    <h3>Hostile Process Active</h3>
-                                    <div id="enemy-action-result"></div>
-                                    <button id="combat-continue" class="combat-action-btn continue-btn">
-                                        Continue
-                                    </button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+      <div id="combat-interface" class="combat-interface">
+        <div class="combat-top-cluster">
+          <div class="combat-enemy-plate">
+            <div class="combat-plate-row">
+              <div class="monster-name" id="monster-name">Hostile Target</div>
+              <div class="wave-display" id="wave-display">${isCyber ? 'Wave 1' : 'Encounter'}</div>
             </div>
-        `;
+            <div class="enemy-hp-track">
+              <div class="enemy-hp-fill" id="enemy-hp-fill" style="width: 100%;"></div>
+            </div>
+            <div class="monster-status" id="monster-status">Active</div>
+          </div>
+          <div class="encounter-message" id="encounter-message" style="display: none;"></div>
+        </div>
 
-    // Apply TextManager to dynamic text elements
+        <!-- Retained for Wireframe fallback mode only -->
+        <div class="combat-monster-visual" id="combat-monster-visual">
+          <canvas id="monster-portrait-canvas" width="480" height="480" style="display: none;"></canvas>
+          <div class="monster-ascii-art" id="monster-ascii-art"></div>
+        </div>
+
+        <!-- Floating Bottom Tactical Action Dock -->
+        <div class="combat-actions-context" id="combat-actions-context">
+          <div class="action-context-header" id="action-context-header">
+            <h3>Select Action</h3>
+            <span class="combat-turn-hint">Keys 1–5</span>
+          </div>
+          <div class="action-buttons" id="action-buttons">
+            <button id="combat-attack" class="combat-action-btn" data-action="attack" type="button">
+              <span class="action-number">1</span>
+              <span class="action-text" data-text-key="combat_fight">${TextManager.getText('combat_fight', 'Attack')}</span>
+            </button>
+            <button id="combat-defend" class="combat-action-btn" data-action="defend" type="button">
+              <span class="action-number">2</span>
+              <span class="action-text" data-text-key="combat_defend">${TextManager.getText('combat_defend', 'Defend')}</span>
+            </button>
+            <button id="combat-cast-spell" class="combat-action-btn" data-action="cast-spell" type="button">
+              <span class="action-number">3</span>
+              <span class="action-text" data-text-key="combat_spell">${TextManager.getText('combat_spell', 'Spell')}</span>
+            </button>
+            <button id="combat-use-item" class="combat-action-btn" data-action="use-item" type="button">
+              <span class="action-number">4</span>
+              <span class="action-text" data-text-key="combat_item">${TextManager.getText('combat_item', 'Item')}</span>
+            </button>
+            <button id="combat-run" class="combat-action-btn" data-action="run" type="button">
+              <span class="action-number">5</span>
+              <span class="action-text" data-text-key="combat_run">${TextManager.getText('combat_run', 'Flee')}</span>
+            </button>
+          </div>
+          <div class="action-enemy-turn" id="action-enemy-turn" style="display: none;">
+            <div class="enemy-turn-info" id="enemy-turn-info">
+              <div>
+                <h3>${isCyber ? 'Hostile Process Acting' : 'Enemy Turn'}</h3>
+                <div id="enemy-action-result">Preparing attack...</div>
+              </div>
+              <button id="combat-continue" class="combat-action-btn continue-btn" type="button">
+                Continue <span class="kbd-hint">Enter</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+
     this.applyCombatTextManager();
-
-    // Add event listeners for combat actions
     this.setupCombatEventListeners();
-
-    // Update combat status with current data
     this.updateCombatStatus();
   }
 
@@ -3134,35 +3423,32 @@ export class UI {
    * Apply TextManager to combat interface elements
    */
   applyCombatTextManager() {
-    // Apply TextManager to elements with data-text-key attributes
-    const textElements = document.querySelectorAll('[data-text-key]');
+    const combatRoot = document.getElementById('combat-interface');
+    if (!combatRoot || typeof TextManager === 'undefined') return;
+    const textElements = combatRoot.querySelectorAll('[data-text-key]');
     textElements.forEach((element) => {
       const textKey = element.getAttribute('data-text-key');
-      if (textKey && typeof TextManager !== 'undefined') {
+      if (textKey) {
         TextManager.applyToElement(element as HTMLElement, textKey);
       }
     });
   }
 
   /**
-   * Setup combat event listeners
+   * Setup combat event listeners (with clean single-listener lifecycle)
    */
   setupCombatEventListeners() {
-    const actionButtons = document.querySelectorAll('.combat-action-btn');
+    const actionButtons = document.querySelectorAll('.combat-action-btn[data-action]');
 
-    // Mouse click handlers for action buttons
     actionButtons.forEach((button) => {
       button.addEventListener('click', async (e) => {
-        const action = (e.currentTarget as any).dataset.action;
+        const action = (e.currentTarget as HTMLElement).dataset.action;
         if (action) {
           await this.handleCombatAction(action);
-        } else if ((e.currentTarget as any).id === 'combat-continue') {
-          this.handleContinueButton();
         }
       });
     });
 
-    // Specific handler for continue button
     const continueButton = document.getElementById('combat-continue');
     if (continueButton) {
       continueButton.addEventListener('click', () => {
@@ -3170,45 +3456,61 @@ export class UI {
       });
     }
 
-    // Keyboard handlers (1-5 keys and Enter for continue)
-    document.addEventListener('keydown', async (e) => {
-      if (this.gameState && this.gameState.currentState === 'combat') {
-        const key = e.key;
-        let action: string | null = null;
+    // Remove any previously registered combat keyboard listener to prevent duplicates
+    if (this._combatKeydownHandler) {
+      document.removeEventListener('keydown', this._combatKeydownHandler);
+      this._combatKeydownHandler = null;
+    }
 
-        switch (key) {
-          case '1':
-            action = 'attack';
-            break;
-          case '2':
-            action = 'defend';
-            break;
-          case '3':
-            action = 'cast-spell';
-            break;
-          case '4':
-            action = 'use-item';
-            break;
-          case '5':
-            action = 'run';
-            break;
-          case 'Enter':
-            // Handle continue button with Enter key
-            const enemyTurnDiv = document.getElementById('action-enemy-turn');
-            if (enemyTurnDiv && enemyTurnDiv.style.display !== 'none') {
-              e.preventDefault();
-              this.handleContinueButton();
-              return;
-            }
-            break;
-        }
+    this._combatKeydownHandler = async (e: KeyboardEvent) => {
+      if (!this.gameState || this.gameState.currentState !== 'combat') return;
 
-        if (action) {
-          e.preventDefault();
-          await this.handleCombatAction(action);
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = e.key;
+      let action: string | null = null;
+
+      switch (key) {
+        case '1':
+          action = 'attack';
+          break;
+        case '2':
+          action = 'defend';
+          break;
+        case '3':
+          action = 'cast-spell';
+          break;
+        case '4':
+          action = 'use-item';
+          break;
+        case '5':
+          action = 'run';
+          break;
+        case 'Enter':
+        case ' ': {
+          const enemyTurnDiv = document.getElementById('action-enemy-turn');
+          if (enemyTurnDiv && enemyTurnDiv.style.display !== 'none') {
+            e.preventDefault();
+            this.handleContinueButton();
+            return;
+          }
+          break;
         }
       }
-    });
+
+      if (action) {
+        e.preventDefault();
+        await this.handleCombatAction(action);
+      }
+    };
+
+    document.addEventListener('keydown', this._combatKeydownHandler);
   }
 
   /**
@@ -3304,27 +3606,41 @@ export class UI {
     const monsterAsciiDiv = document.getElementById('monster-ascii-art');
     const monsterNameDiv = document.getElementById('monster-name');
     const monsterStatusDiv = document.getElementById('monster-status');
+    const hpFill = document.getElementById('enemy-hp-fill');
 
     if (monsterNameDiv && monsterStatusDiv && this.engine?.combatInterface) {
       const combat = this.engine.combatInterface.combat;
 
       if (combat && combat.isActive) {
         try {
-          // Get current enemies
           const allPartyMembers = this.engine.party.members || [];
-          const enemies = combat.combatants.filter((c: any) => !allPartyMembers.includes(c));
+          const enemies = combat.combatants.filter(
+            (c: any) => !allPartyMembers.includes(c) && (c.currentHP ?? 1) > 0
+          );
+          const fallbackEnemies = combat.combatants.filter(
+            (c: any) => !allPartyMembers.includes(c)
+          );
+          const primaryEnemy = enemies[0] || fallbackEnemies[0];
 
-          if (enemies.length > 0) {
-            const primaryEnemy = enemies[0]; // Show first enemy as primary
+          if (primaryEnemy) {
+            const maxHP = Math.max(1, primaryEnemy.maxHP || 1);
+            const curHP = Math.max(0, primaryEnemy.currentHP || 0);
+            const ratio = Math.max(0, Math.min(1, curHP / maxHP));
 
-            // Try to use portrait rendering first
-            if (monsterCanvas && primaryEnemy.portraitModel) {
-              // Use 3D portrait rendering
+            if (hpFill) {
+              hpFill.style.width = `${Math.round(ratio * 100)}%`;
+            }
+
+            // Render wireframe fallback portrait ONLY if user switched to wireframe mode
+            if (
+              this.engine?.renderer?.renderMode === 'wireframe' &&
+              monsterCanvas &&
+              primaryEnemy.portraitModel
+            ) {
               monsterCanvas.style.display = 'block';
               if (monsterAsciiDiv) monsterAsciiDiv.style.display = 'none';
 
-              // Initialize portrait renderer if needed
-              if (!this.portraitRenderer) {
+              if (!this.portraitRenderer || this.portraitRenderer.canvas !== monsterCanvas) {
                 const ctx = (monsterCanvas as HTMLCanvasElement).getContext('2d')!;
                 this.portraitRenderer = new MonsterPortraitRenderer(
                   monsterCanvas as HTMLCanvasElement,
@@ -3332,93 +3648,46 @@ export class UI {
                 );
               }
 
-              // Render the portrait
               this.portraitRenderer.renderMonsterPortrait(primaryEnemy, {
-                healthRatio: primaryEnemy.currentHP / primaryEnemy.maxHP,
+                healthRatio: ratio,
                 status: primaryEnemy.status,
                 recentDamage: primaryEnemy.recentDamage || false,
               });
-            } else {
-              // Fallback to ASCII art
-              if (monsterCanvas) monsterCanvas.style.display = 'none';
-              if (monsterAsciiDiv) {
-                monsterAsciiDiv.style.display = 'block';
-                monsterAsciiDiv.textContent = primaryEnemy.asciiArt || '  👹\n /|||\\\n  /\\  ';
-              }
             }
 
-            // Display monster name with cyber terminology support
-            if (typeof TerminologyUtils !== 'undefined') {
-              // Clear existing content
-              monsterNameDiv.innerHTML = '';
+            // Display monster name cleanly in current mode
+            const displayName =
+              typeof TerminologyUtils !== 'undefined'
+                ? TerminologyUtils.getContextualName(primaryEnemy)
+                : primaryEnemy.name;
 
-              // Add primary name
-              const nameText = document.createTextNode(
-                TerminologyUtils.getContextualName(primaryEnemy)
-              );
-              monsterNameDiv.appendChild(nameText);
-
-              // Add classification info for cyber mode
-              if (
-                typeof TextManager !== 'undefined' &&
-                TextManager.isCyberMode() &&
-                primaryEnemy.digitalClassification
-              ) {
-                const classificationSpan = document.createElement('span');
-                classificationSpan.className = 'monster-classification';
-                classificationSpan.textContent = ` [${primaryEnemy.digitalClassification}]`;
-                classificationSpan.style.fontSize = '0.8em';
-                classificationSpan.style.color = '#00ffff';
-                monsterNameDiv.appendChild(classificationSpan);
-              }
-            } else {
-              monsterNameDiv.textContent = primaryEnemy.name;
+            monsterNameDiv.textContent = displayName;
+            if (enemies.length > 1) {
+              const badge = document.createElement('span');
+              badge.style.marginLeft = '0.5rem';
+              badge.style.fontSize = '0.75rem';
+              badge.style.color = 'var(--ink-secondary)';
+              badge.textContent = `+${enemies.length - 1} more`;
+              monsterNameDiv.appendChild(badge);
             }
 
-            // Display monster status
             const status = primaryEnemy.isUnconscious
-              ? 'Unconscious'
-              : primaryEnemy.isDead
-                ? 'Dead'
+              ? 'Staggered'
+              : primaryEnemy.isDead || curHP <= 0
+                ? 'Defeated'
                 : 'Active';
-            const hpInfo = `HP: ${primaryEnemy.currentHP}/${primaryEnemy.maxHP}`;
-            monsterStatusDiv.innerHTML = `${status}<br>${hpInfo}`;
+            monsterStatusDiv.innerHTML = `<span>${status}</span><span>HP ${curHP} / ${maxHP}</span>`;
           } else {
-            // No enemies - show clear state
-            if (monsterCanvas) monsterCanvas.style.display = 'none';
-            if (monsterAsciiDiv) {
-              monsterAsciiDiv.style.display = 'block';
-              monsterAsciiDiv.textContent = '💀\n /|||\\\n  /\\  ';
-            }
-            monsterNameDiv.textContent =
-              typeof TextManager !== 'undefined'
-                ? TextManager.getText('no_enemies', 'No Enemies')
-                : 'No Enemies';
-            monsterStatusDiv.textContent =
-              typeof TextManager !== 'undefined'
-                ? TextManager.getText('wave_clear', 'Wave Clear')
-                : 'Wave Clear';
+            if (hpFill) hpFill.style.width = '0%';
+            monsterNameDiv.textContent = TextManager.getText('no_enemies', 'Area Clear');
+            monsterStatusDiv.textContent = TextManager.getText('wave_clear', 'Victory');
           }
         } catch (error: any) {
           console.log('Error updating monster visual:', error);
-          // Error state - show ASCII fallback
-          if (monsterCanvas) monsterCanvas.style.display = 'none';
-          if (monsterAsciiDiv) {
-            monsterAsciiDiv.style.display = 'block';
-            monsterAsciiDiv.textContent = '⚔️\n /|||\\\n  /\\  ';
-          }
-          monsterNameDiv.textContent = 'Combat Error';
-          monsterStatusDiv.textContent = 'Loading...';
         }
       } else {
-        // Combat not active - show loading state
-        if (monsterCanvas) monsterCanvas.style.display = 'none';
-        if (monsterAsciiDiv) {
-          monsterAsciiDiv.style.display = 'block';
-          monsterAsciiDiv.textContent = '⚔️\n /|||\\\n  /\\  ';
-        }
-        monsterNameDiv.textContent = 'Combat Loading';
-        monsterStatusDiv.textContent = 'Preparing...';
+        monsterNameDiv.textContent = 'Preparing Encounter...';
+        monsterStatusDiv.textContent = '';
       }
     }
   }
@@ -3444,21 +3713,25 @@ export class UI {
         return;
       }
 
+      if (this.engine?.party) {
+        this.updatePartyDisplay(this.engine.party);
+      }
+
+      const hintEl = actionHeader.querySelector('.combat-turn-hint');
       if (currentActor.isPlayer) {
-        // Player turn - show action buttons
-        actionButtons.style.display = 'flex';
+        actionButtons.style.display = 'grid';
         enemyTurnDiv.style.display = 'none';
-        actionHeader.querySelector('h3')!.textContent = `${currentActor.combatant.name}'s Options`;
+        actionHeader.querySelector('h3')!.textContent = `${currentActor.combatant.name}'s Turn`;
+        if (hintEl) hintEl.textContent = 'Keys 1–5';
       } else {
-        // Enemy turn - show enemy turn info
         actionButtons.style.display = 'none';
-        enemyTurnDiv.style.display = 'block';
-        actionHeader.querySelector('h3')!.textContent = 'Enemy Turn';
+        enemyTurnDiv.style.display = 'flex';
+        actionHeader.querySelector('h3')!.textContent = `${currentActor.combatant.name} Acting`;
+        if (hintEl) hintEl.textContent = 'Press Enter';
       }
     } catch (error: any) {
       console.log('Error updating action context:', error);
-      // Default to showing player actions
-      actionButtons.style.display = 'flex';
+      actionButtons.style.display = 'grid';
       enemyTurnDiv.style.display = 'none';
     }
   }
@@ -3467,33 +3740,19 @@ export class UI {
    * Handle combat action selection
    */
   async handleCombatAction(action: string) {
-    console.log('Combat action selected:', action);
-    this.addMessage(`You selected: ${action}`, 'combat');
-
-    // Play button click sound
     if (this.engine?.audioManager) {
       this.engine.audioManager.playSoundEffect('buttonClick');
     }
 
-    // Disable buttons immediately to prevent double-clicking
     this.disableCombatButtons();
 
-    // Emit combat action event for the combat system to process
-    if (this.eventSystem) {
-      this.eventSystem.emit('combat-action-selected', {
-        action: action,
-        timestamp: Date.now(),
-      });
-    }
-
-    // Also try to process the action directly if combat system is available
     if (this.engine?.combatInterface) {
       await this.processCombatAction(action);
     }
   }
 
   /**
-   * Process combat action
+   * Process combat action and trigger 3D enemy hit/death feedback & damage popups
    */
   async processCombatAction(action: string) {
     const combat = this.engine.combatInterface.combat;
@@ -3508,121 +3767,141 @@ export class UI {
       return;
     }
 
-    // Check if it's actually a player turn
     if (!currentActor.isPlayer) {
-      this.addMessage('It is not your turn!', 'error');
-      // Process monster AI turn instead
       this.processMonsterTurn(currentActor.combatant);
       return;
     }
 
-    // Create action object based on selected action
-    let actionData = {
+    const actionData: Record<string, any> = {
       type: action,
-      attacker: currentActor.combatant, // Use correct property name for attack actions
+      attacker: currentActor.combatant,
     };
 
+    let targetEnemy: any = null;
+
     switch (action) {
-      case 'attack':
-        // For attack, we need a target - target the first alive enemy
+      case 'attack': {
         const enemies = combat.combatants.filter(
           (c: any) => !this.engine.party.aliveMembers.includes(c) && c.isAlive
         );
         if (enemies.length > 0) {
-          (actionData as any).target = enemies[0];
+          targetEnemy = enemies[0];
+          actionData.target = targetEnemy;
           actionData.type = 'attack';
         } else {
           this.addMessage('No enemies to attack!', 'error');
+          this.enableCombatButtons();
           return;
         }
         break;
+      }
 
       case 'defend':
         actionData.type = 'defend';
-        (actionData as any).defender = currentActor.combatant;
+        actionData.defender = currentActor.combatant;
         break;
 
       case 'run':
       case 'flee':
-        // Unified escape system - both use disconnect logic
         actionData.type = 'disconnect';
-        (actionData as any).character = currentActor.combatant;
+        actionData.character = currentActor.combatant;
         break;
 
       default:
-        this.addMessage(`${action} not implemented yet!`, 'warning');
+        this.addMessage(`${action} is not available for this hero right now.`, 'warning');
+        this.enableCombatButtons();
         return;
     }
 
-    // Process the action
+    const hpBefore = targetEnemy ? targetEnemy.currentHP : 0;
     const result = await combat.processAction(actionData);
 
-    // Always log the result message (hit or miss)
-    if (result.message) {
-      const messageType = result.success ? 'combat' : 'combat'; // Both hits and misses are combat messages
-      this.addMessage(result.message, messageType);
+    // Trigger punchy 3D combat juice & floating damage popups!
+    if (actionData.type === 'attack' && targetEnemy) {
+      const dmg = Math.max(0, result.damage ?? hpBefore - (targetEnemy.currentHP ?? 0));
+      if (dmg > 0) {
+        if ((targetEnemy.currentHP ?? 0) <= 0) {
+          this.engine?.renderer?.triggerCombatEnemyDeath(0);
+        } else {
+          this.engine?.renderer?.triggerCombatEnemyHit(0);
+        }
+        const isCrit = Boolean(result.critical || result.isCritical);
+        this.spawnDamagePopup(isCrit ? `CRIT -${dmg}!` : `-${dmg}`, isCrit ? 'crit' : 'damage');
+      } else {
+        this.spawnDamagePopup('MISS', 'miss');
+      }
+    } else if (actionData.type === 'defend') {
+      this.spawnDamagePopup('GUARD', 'heal');
     }
 
-    // Check if combat ended
+    if (result.message) {
+      this.addMessage(result.message, 'combat');
+    }
+
+    this.updateMonsterVisual();
+
     if (result.combatEnded) {
-      await this.handleCombatEnd(result.winner);
+      setTimeout(async () => {
+        await this.handleCombatEnd(result.winner);
+      }, 420);
       return;
     }
 
-    // Always advance to next turn regardless of hit/miss
-    // (Both hits and misses are valid turns)
     setTimeout(() => {
       this.updateCombatStatus();
       this.checkForPlayerTurn();
-    }, 100);
+    }, 180);
   }
 
   /**
-   * Process monster AI turn
+   * Process monster AI turn with 3D attack lunge & camera shake feedback
    */
   processMonsterTurn(monster: any) {
-    console.log('Processing monster turn for:', monster.name);
-
     if (!this.engine.combatInterface) {
       this.addMessage('Combat system not ready!', 'error');
       return;
     }
 
-    // Show enemy turn interface immediately
     this.showEnemyTurnInterface(monster);
 
-    // Process AI turn after a short delay
     setTimeout(async () => {
       try {
-        // Use the combat interface's AI processing (now async)
+        // Trigger 3D enemy attack lunge!
+        this.engine?.renderer?.triggerCombatEnemyAttack(0);
+
         const aiResult = await this.engine.combatInterface.processAITurn(monster);
 
         if (aiResult && typeof aiResult === 'object') {
-          // Check if combat ended from AI action
+          const dmg = aiResult.damage || aiResult.result?.damage || 0;
+          if (dmg > 0) {
+            this.engine?.renderer?.triggerCameraShake(0.22);
+            this.spawnDamagePopup(`-${dmg}`, 'enemy-hit');
+          }
+
+          if (this.engine?.party) {
+            this.updatePartyDisplay(this.engine.party);
+          }
+
           if (aiResult.combatEnded) {
             await this.handleCombatEnd(aiResult.winner);
             return;
           }
 
-          // Show the result of the enemy action and enable continue
           this.showEnemyActionResult(monster, aiResult);
         } else {
-          console.error('AI processing returned invalid result:', aiResult);
-          this.addMessage('Monster AI failed to act!', 'error');
           this.showEnemyActionResult(monster, {
             action: 'failed',
-            result: 'Monster AI failed to act!',
+            result: 'The enemy hesitates.',
           });
         }
       } catch (error: any) {
         console.error('Error processing monster turn:', error);
-        this.addMessage('Monster AI failed to act!', 'error');
         this.showEnemyActionResult(monster, {
           action: 'failed',
-          result: 'Monster AI failed to act!',
+          result: 'The enemy stumbles.',
         });
       }
-    }, 1000);
+    }, 520);
   }
 
   /**
@@ -3883,9 +4162,6 @@ export class UI {
    * Hide combat interface
    */
   hideCombatInterface() {
-    this.addMessage('Combat ended.', 'info');
-
-    // Clear any pending timeouts
     if (this.playerCheckTimeout) {
       clearTimeout(this.playerCheckTimeout);
       this.playerCheckTimeout = null;
@@ -3894,45 +4170,41 @@ export class UI {
       clearTimeout(this.monsterTurnTimeout);
       this.monsterTurnTimeout = null;
     }
+    if (this._combatKeydownHandler) {
+      document.removeEventListener('keydown', this._combatKeydownHandler);
+      this._combatKeydownHandler = null;
+    }
+    this.portraitRenderer = null;
 
-    // Re-enable movement controls
     Object.values(this.controlButtons).forEach((button) => {
       if (button) {
         button.disabled = false;
       }
     });
 
-    // Restore 3D viewport
     this.restoreDungeonViewport();
   }
 
   /**
-   * Restore 3D dungeon viewport
+   * Restore dungeon viewport cleanly without reparenting the full-bleed canvas
    */
   restoreDungeonViewport() {
     const viewport = document.getElementById('viewport');
     if (!viewport) return;
 
-    // CRITICAL: Force cleanup all modals first to prevent z-index blocking
     this.clearAllModals();
-
-    // Clear combat interface and restore 3D view
     viewport.innerHTML = '';
 
-    // Retrieve canvas from hidden storage
+    // Ensure canvas stays inside #stage-root (never stranded in #canvas-storage)
     const canvas = document.getElementById('game-canvas');
-    // const canvasStorage = document.getElementById('canvas-storage');
+    const stageRoot = document.getElementById('stage-root');
+    if (canvas && stageRoot && canvas.parentElement !== stageRoot) {
+      stageRoot.insertBefore(canvas, stageRoot.firstChild);
+    }
 
-    if (canvas && viewport) {
-      // Move canvas from storage back to viewport
-      viewport.appendChild(canvas);
-      canvas.style.position = 'absolute';
-      canvas.style.top = '0';
-      canvas.style.left = '0';
-      canvas.style.width = '100%';
-      canvas.style.height = '100%';
-      canvas.style.zIndex = '500'; // Match CSS z-index value
-      canvas.style.display = 'block';
+    if (this.engine?.dungeon) {
+      this.updateContextualActions(this.engine.dungeon);
+      this.updateLocationHud(this.engine.dungeon);
     }
   }
 
@@ -5345,35 +5617,80 @@ export class UI {
    * Show game menu
    */
   showGameMenu() {
-    // Create a simple menu modal
+    this.hideGameMenu();
+
+    const isCyber = TextManager.isCyberMode();
+    const renderMode = this.engine?.renderer?.renderMode || '3d';
+
     const modal = document.createElement('div');
     modal.className = 'modal game-menu-modal';
+    modal.style.opacity = '1';
     modal.innerHTML = `
-            <div class="modal-content">
-                <h2>Game Menu</h2>
-                <button id="resume-game">Resume Game</button>
-                <button id="save-game">Save Game</button>
-                <button id="load-game">Load Game</button>
-                <button id="settings">Settings</button>
-                <button id="new-game">New Game</button>
-            </div>
-        `;
+      <div class="modal-content">
+        <div class="modal-header">
+          <h2>Expedition Menu</h2>
+        </div>
+        <div class="modal-body">
+          <div class="game-menu-buttons">
+            <button id="resume-game" class="btn-primary" type="button">Resume Expedition</button>
+            <button id="save-game" class="btn-secondary" type="button">Save Progress</button>
+            <button id="menu-toggle-theme" class="btn-secondary" type="button">
+              Theme: ${isCyber ? 'Cyber Vault' : 'Classic Ruins'}
+            </button>
+            <button id="menu-toggle-render" class="btn-secondary" type="button">
+              Viewport: ${renderMode === '3d' ? 'Stylized 3D' : 'Classic Wireframe'}
+            </button>
+            <button id="menu-return-town" class="btn-secondary" type="button">Return to Town Hub</button>
+            <button id="menu-return-title" class="btn-ghost" type="button">Title Screen</button>
+            <button id="new-game" class="btn-danger" type="button">New Expedition</button>
+          </div>
+        </div>
+      </div>
+    `;
 
     document.body.appendChild(modal);
 
-    // Add event listeners
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        this.hideGameMenu();
+      }
+    });
+
     modal.querySelector('#resume-game')!.addEventListener('click', () => {
       this.hideGameMenu();
-      this.eventSystem.emit('game-state-change', 'playing');
     });
 
     modal.querySelector('#save-game')!.addEventListener('click', () => {
-      this.eventSystem.emit('save-game');
-      this.addMessage('Game saved!');
+      this.engine?.saveGame?.();
+      this.showNotification('Progress saved', 'success');
+    });
+
+    modal.querySelector('#menu-toggle-theme')!.addEventListener('click', () => {
+      this.toggleTerminologyMode();
+      this.showGameMenu();
+    });
+
+    modal.querySelector('#menu-toggle-render')!.addEventListener('click', () => {
+      if (this.engine?.renderer) {
+        const next = this.engine.renderer.toggleRenderMode();
+        const label = document.getElementById('hud-render-label');
+        if (label) label.textContent = next === '3d' ? '3D' : 'Wire';
+        this.engine.updateDungeonView();
+        this.showGameMenu();
+      }
+    });
+
+    modal.querySelector('#menu-return-town')!.addEventListener('click', () => {
+      this.hideGameMenu();
+      this.engine?.gameState?.setState('town');
+    });
+
+    modal.querySelector('#menu-return-title')!.addEventListener('click', () => {
+      this.hideGameMenu();
+      this.engine?.gameState?.setState('title');
     });
 
     modal.querySelector('#new-game')!.addEventListener('click', () => {
-      // Use the game's modal system instead of browser confirm
       this.showNewGameConfirmation();
     });
 
@@ -5507,72 +5824,46 @@ export class UI {
    * Show dungeon exploration interface
    */
   showDungeonInterface() {
-    console.log('UI.showDungeonInterface() called');
-
-    // Ensure game panels are visible
     const gameContainer = document.getElementById('game-container');
     const uiOverlay = document.getElementById('ui-overlay');
-
-    if (gameContainer) {
-      gameContainer.style.display = 'block';
-    }
-
-    if (uiOverlay) {
-      uiOverlay.style.display = 'grid';
-    }
-
-    // Make sure viewport is visible
     const viewport = document.getElementById('viewport');
-    if (viewport) {
-      viewport.style.display = 'block';
-    }
-
-    // Position canvas inside viewport
     const canvas = document.getElementById('game-canvas');
-    if (canvas && viewport) {
-      viewport.appendChild(canvas);
-      canvas.style.position = 'absolute';
-      canvas.style.top = '0';
-      canvas.style.left = '0';
-      canvas.style.width = '100%';
-      canvas.style.height = '100%';
-      canvas.style.zIndex = '1';
+    const stageRoot = document.getElementById('stage-root');
+
+    if (gameContainer) gameContainer.style.display = 'block';
+    if (uiOverlay) uiOverlay.style.display = '';
+    if (viewport) viewport.style.display = 'block';
+
+    // Keep #game-canvas cleanly inside #stage-root so both 3D and wireframe fill 100vw x 100vh
+    if (canvas && stageRoot && canvas.parentElement !== stageRoot) {
+      stageRoot.insertBefore(canvas, stageRoot.firstChild);
     }
 
-    // Show movement controls
     const movementControls = document.getElementById('movement-controls');
-    if (movementControls) {
-      movementControls.style.display = 'block';
-    }
+    if (movementControls) movementControls.style.display = '';
 
-    // Show action controls
     const actionControls = document.getElementById('action-controls');
-    if (actionControls) {
-      actionControls.style.display = 'block';
-    }
+    if (actionControls) actionControls.style.display = '';
 
-    console.log('Dungeon interface elements made visible');
+    if (this.engine?.dungeon) {
+      this.updateLocationHud(this.engine.dungeon);
+      this.updateContextualActions(this.engine.dungeon);
+    }
   }
 
   /**
    * Enable movement controls
    */
   enableMovementControls() {
-    console.log('UI.enableMovementControls() called');
-
-    // Enable all movement buttons
     const movementButtons = document.querySelectorAll('#movement-controls button');
     movementButtons.forEach((button) => {
-      (button as any).disabled = false;
+      (button as HTMLButtonElement).disabled = false;
     });
 
-    // Enable action buttons
     const actionButtons = document.querySelectorAll('#action-controls button');
     actionButtons.forEach((button) => {
-      (button as any).disabled = false;
+      (button as HTMLButtonElement).disabled = false;
     });
-
-    console.log('Movement and action controls enabled');
   }
 
   /**
@@ -5584,14 +5875,13 @@ export class UI {
       const button = document.getElementById('toggle-audio');
 
       if (button) {
-        button.textContent = isEnabled ? '🎵' : '🔇';
+        button.textContent = isEnabled ? '♪' : '✕';
         button.title = isEnabled ? 'Turn Music Off' : 'Turn Music On';
       }
 
       const status = isEnabled ? 'enabled' : 'disabled';
-      this.addMessage(`Music ${status}`, 'system');
+      this.addMessage(`Audio ${status}.`, 'system');
 
-      // Also refresh tracks when toggling to ensure new compositions are loaded
       if (isEnabled) {
         this.engine.audioManager.refreshTracks();
       }
@@ -5599,31 +5889,35 @@ export class UI {
   }
 
   /**
-   * Force cleanup of all modals to prevent z-index layering issues
-   * This is necessary when transitioning back to dungeon view after combat
+   * Force cleanup of all modals to prevent stale references or z-index blocking
    */
   clearAllModals() {
-    // List of all possible modal properties
     const modalProperties = [
       'postCombatModal',
       'dungeonEntranceModal',
       'dungeonCasualtyModal',
       'townModal',
       'trainingModal',
+      'tradingPostModal',
+      'treasureModal',
+      'strikeTeamModal',
+      'deleteConfirmModal',
       'rosterModal',
       'characterDetailModal',
+      'lostAgentsModal',
+      'deleteCharacterModal',
       'deathModal',
     ];
 
-    // Destroy modal objects if they exist
     modalProperties.forEach((modalName) => {
       if ((this as any)[modalName]) {
-        (this as any)[modalName].destroy();
+        (this as any)[modalName].destroy?.();
         (this as any)[modalName] = null;
       }
     });
 
-    // Also clear any orphaned modal elements from the DOM
+    this.hideGameMenu();
+
     const orphanedModals = document.querySelectorAll('.modal');
     orphanedModals.forEach((modal) => {
       if (modal.parentNode) {
@@ -6269,60 +6563,83 @@ export class UI {
 
     const stock = await shopSystem.getStandardInventory(equipmentSystem);
     const gold = party.gold || 0;
+    const isCyber = TextManager.isCyberMode();
 
-    let stockHTML = stock.map((item: any) => `
-      <div class="shop-item" style="display: flex; justify-content: space-between; margin-bottom: 5px; border-bottom: 1px solid #444; padding-bottom: 5px;">
-        <span>${item.name} (${item.value}G)</span>
-        <button class="buy-btn action-btn small" data-item="${item.name}" data-cost="${item.value}">Buy</button>
+    const stockHTML = stock
+      .map(
+        (item: any) => `
+      <div class="shop-item-row">
+        <div>
+          <div class="shop-item-name">${item.name}</div>
+          <div class="shop-item-meta">${item.type || 'Gear'} · ${item.value}G</div>
+        </div>
+        <div class="shop-item-actions">
+          <button class="buy-btn btn-primary" type="button" data-item="${item.name}" data-cost="${item.value}">Buy</button>
+        </div>
       </div>
-    `).join('');
+    `
+      )
+      .join('');
 
-    let inventoryHTML = (party.inventory || []).map((item: any, index: number) => {
-      const baseValue = item.value || 0;
-      const sellValue = Math.floor(baseValue / 2);
-      const isUnidentified = item.unidentified && item.state !== 'IDENTIFIED' && item.identified !== true;
-      const trueValue = baseValue || 100;
-      const identifyFee = Math.max(50, Math.floor(trueValue * 0.1));
+    let inventoryHTML = (party.inventory || [])
+      .map((item: any, index: number) => {
+        const baseValue = item.value || 0;
+        const sellValue = Math.floor(baseValue / 2);
+        const isUnidentified =
+          item.unidentified && item.state !== 'IDENTIFIED' && item.identified !== true;
+        const trueValue = baseValue || 100;
+        const identifyFee = Math.max(50, Math.floor(trueValue * 0.1));
 
-      return `
-      <div class="shop-item" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; border-bottom: 1px solid #444; padding-bottom: 5px;">
-        <span style="flex: 1;">${item.apparentName || item.name} (Sell: ${sellValue}G)</span>
-        <div style="display: flex; gap: 5px;">
-          ${isUnidentified ? `<button class="identify-btn action-btn small" data-index="${index}" data-fee="${identifyFee}">Identify (${identifyFee}G)</button>` : ''}
-          <button class="sell-btn action-btn small" data-index="${index}">Sell</button>
+        return `
+      <div class="shop-item-row">
+        <div>
+          <div class="shop-item-name">${item.apparentName || item.name}</div>
+          <div class="shop-item-meta">Sell Value: ${sellValue}G</div>
+        </div>
+        <div class="shop-item-actions">
+          ${isUnidentified ? `<button class="identify-btn btn-secondary" type="button" data-index="${index}" data-fee="${identifyFee}">Identify (${identifyFee}G)</button>` : ''}
+          <button class="sell-btn btn-secondary" type="button" data-index="${index}">Sell</button>
         </div>
       </div>
     `;
-    }).join('');
+      })
+      .join('');
 
     if ((party.inventory || []).length === 0) {
-      inventoryHTML = '<p>No items to sell.</p>';
+      inventoryHTML = '<p class="shop-item-meta">Your party pack is currently empty.</p>';
     }
 
     const content = `
-      <div class="trading-post-modal-content" style="padding: 20px; color: #fff;">
-        <h2 data-text-key="data_exchange" style="text-align: center; border-bottom: 2px solid #555; padding-bottom: 10px;">Trading Post</h2>
-        <h3 class="gold-display" style="text-align: center; margin-bottom: 20px;"><span data-text-key="credits">Gold</span>: <span id="party-gold">${gold}</span></h3>
-        
-        <div class="shop-split-view" style="display: flex; gap: 20px; height: 400px; overflow-y: auto;">
-          <div class="shop-pane merchant-stock" style="flex: 1; border: 1px solid #666; padding: 10px;">
-            <h3 style="border-bottom: 1px solid #666; padding-bottom: 5px;">Merchant Stock</h3>
+      <div class="trading-post-shell">
+        <div class="trading-post-banner">
+          <div>
+            <div class="town-kicker">${isCyber ? 'MARKET EXCHANGE' : 'OUTFITTER & APPRAISER'}</div>
+            <h2 data-text-key="data_exchange">${TextManager.getText('data_exchange', 'Trading Post')}</h2>
+          </div>
+          <div class="trading-post-gold">
+            <span data-text-key="gold">${TextManager.getText('gold', 'Gold')}</span>: <span id="party-gold">${gold}</span>
+          </div>
+        </div>
+
+        <div class="trading-post-columns">
+          <div class="shop-column">
+            <h3>${isCyber ? 'Requisition Stock' : 'Merchant Stock'}</h3>
             <div class="shop-list">${stockHTML}</div>
           </div>
-          <div class="shop-pane party-inventory" style="flex: 1; border: 1px solid #666; padding: 10px;">
-            <h3 style="border-bottom: 1px solid #666; padding-bottom: 5px;">Party Inventory</h3>
+          <div class="shop-column">
+            <h3>${isCyber ? 'Squad Inventory' : 'Party Pack'}</h3>
             <div class="shop-list">${inventoryHTML}</div>
           </div>
         </div>
 
-        <div class="shop-footer" style="text-align: center; margin-top: 20px;">
-          <button id="close-shop-btn" class="action-btn secondary large">Leave Shop</button>
+        <div class="modal-footer" style="padding: 0; border-top: none; background: transparent;">
+          <button id="close-shop-btn" class="btn-secondary" type="button">Return to Hub</button>
         </div>
       </div>
     `;
 
     this.tradingPostModal = new Modal({
-      className: 'modal trading-post-modal cyber-interface',
+      className: 'modal trading-post-modal',
       closeOnEscape: true,
       closeOnBackdrop: true,
     });
@@ -6334,10 +6651,20 @@ export class UI {
     this.tradingPostModal.create(content);
     this.tradingPostModal.show();
     this.applyGlobalTextManager();
-    this.setupTradingPostListeners(this.tradingPostModal.getBody(), party, shopSystem, equipmentSystem);
+    this.setupTradingPostListeners(
+      this.tradingPostModal.getBody(),
+      party,
+      shopSystem,
+      equipmentSystem
+    );
   }
 
-  setupTradingPostListeners(modalEl: HTMLElement, party: any, shopSystem: any, equipmentSystem: any) {
+  setupTradingPostListeners(
+    modalEl: HTMLElement,
+    party: any,
+    shopSystem: any,
+    equipmentSystem: any
+  ) {
     const buyBtns = modalEl.querySelectorAll('.buy-btn');
     const sellBtns = modalEl.querySelectorAll('.sell-btn');
     const identifyBtns = modalEl.querySelectorAll('.identify-btn');

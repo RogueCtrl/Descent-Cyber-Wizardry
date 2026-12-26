@@ -1,842 +1,266 @@
-/* ========================================= */
-/* DASHBOARD LAYOUT (Town Menu Redesign v2)  */
-/* Two-column layout with center pane        */
-/* ========================================= */
+/* ==========================================================================
+   DESCENT — Modern Town Hub (Tunic x Vaporum)
+   Responsive glass-and-stone hub floating cleanly over the live 3D corridor
+   ========================================================================== */
+
+.town-modal {
+  background: rgba(8, 12, 18, 0.56) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
 
 .town-modal .modal-content {
-    /* Full bleed for the dashboard */
-    width: 100vw;
-    height: 100vh;
-    max-width: none;
-    max-height: none;
-    border: none;
-    border-radius: 0;
-    margin: 0;
-    padding: 0;
-    background: transparent;
+  width: min(1060px, 94vw);
+  max-width: 1060px;
+  max-height: min(92vh, 780px);
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-xl);
+  background: var(--surface-glass-strong);
+  box-shadow: var(--bevel-top), var(--shadow-modal);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.town-modal .modal-body {
+  padding: 0;
+  overflow-y: auto;
 }
 
 .town-menu {
-    position: relative;
-    width: 100vw;
-    height: 100vh;
-    background-color: var(--bg-primary);
-    background-image: url('/assets/gui/circuit_board.png');
-    background-size: 1024px 1024px;
-    background-position: center;
-    background-repeat: no-repeat;
-    overflow: hidden;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
+  position: relative;
+  width: 100%;
+  padding: 1.75rem 2rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.4rem;
 }
 
-/* Subtle overlay — background image already has good contrast */
-.town-menu::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    width: 1024px;
-    height: 1024px;
-    background: rgba(0, 0, 0, 0.1);
-    z-index: 1;
-    pointer-events: none;
+.town-header-bar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--hairline-subtle);
+  padding-bottom: 1.1rem;
 }
 
-/* ... existing code ... */
-
-/* ========================================= */
-/* Main Dashboard Body — 3-column grid       */
-/* Left panels | Center (empty) | Right      */
-/* ========================================= */
-
-
-/* Digital Noise Overlay */
-.noise-overlay {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 1;
-    opacity: 0.05;
-    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noiseFilter'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.65' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noiseFilter)'/%3E%3C/svg%3E");
-    pointer-events: none;
+.town-header-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
 }
 
-
-/* ========================================= */
-/* Logo Header                               */
-/* ========================================= */
-/* Logo Header - Restored and Positioned Over Background */
-.dashboard-logo {
-    display: flex;
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
-    /* Move logo to the top area of the 1024px background */
-    /* Half of 1024 is 512. We want it near top. */
-    /* -410px offset roughly centers the 200px (140px visual) logo in the top 220px space */
-    /* -310px offset (moved down 40px from -350px) */
-    margin-top: -310px;
-    z-index: 10;
-    pointer-events: none;
+.town-kicker {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent-primary);
+  font-weight: 600;
 }
 
-.dashboard-logo img {
-    /* Fixed size as requested earlier */
-    /* Larger size as requested */
-    width: 700px;
-    height: auto;
-    object-fit: contain;
-    filter: drop-shadow(0 0 20px rgba(255, 60, 60, 0.4));
+.town-header-copy h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.5vw, 2rem);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--ink-primary);
+  line-height: 1.15;
 }
 
-
-/* ========================================= */
-/* Main Dashboard Body — 5-Card Grid         */
-/* ========================================= */
-.town-container-wrapper {
-    position: relative;
-    z-index: 2;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    /* Strict constraint to match 1024x1024 background art */
-    max-width: 1024px;
-    height: 1024px;
-    margin: 0 auto;
-    width: 100%;
-    padding: 240px var(--space-4) var(--space-4);
+.town-subtitle {
+  color: var(--ink-secondary);
+  font-size: 0.9rem;
+  max-width: 560px;
 }
 
-.town-title {
-    text-align: center;
-    margin-bottom: var(--space-6);
+.town-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
 }
 
-.town-title h2 {
-    font-family: var(--font-primary);
-    font-size: var(--font-size-3xl);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 4px;
-    color: #00f2ff;
-    text-shadow: 0 0 10px rgba(0, 242, 255, 0.6);
-    margin-bottom: var(--space-2);
-}
-
-.town-title p {
-    color: var(--text-secondary);
-    font-size: var(--font-size-sm);
-    max-width: 500px;
-}
-
+/* Main Town Destination Grid */
 .town-grid-container {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    width: 100%;
-    max-width: 800px;
-    margin-bottom: var(--space-6);
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 1rem;
 }
 
-.town-grid-row {
-    display: flex;
-    gap: var(--space-4);
-    width: 100%;
-}
-
-.town-grid-row.dual-cards {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-}
-
-.town-card-column {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-4);
-    flex: 1;
-}
-
-/* ========================================= */
-/* Dashboard Card Base Style                 */
-/* Cyber panels with neon glow borders       */
-/* ========================================= */
 .town-card {
-    background: rgba(0, 20, 25, 0.75);
-    border: 1px solid rgba(0, 242, 255, 0.25);
-    box-shadow: 0 0 8px rgba(0, 242, 255, 0.08), inset 0 0 4px rgba(0, 242, 255, 0.04);
-    backdrop-filter: blur(8px);
-    border-radius: var(--radius-lg);
-    display: flex;
-    align-items: stretch;
-    transition: all 0.2s ease;
-    position: relative;
-    cursor: pointer;
-    overflow: hidden;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.9rem;
+  padding: 1.25rem 1.35rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  box-shadow: var(--bevel-top), var(--shadow-press);
+  cursor: pointer;
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    border-color var(--dur-fast) var(--ease-out),
+    background var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+  grid-column: span 4;
+  min-height: 162px;
 }
 
-.town-card.primary-action {
-    flex: 1.5;
-    flex-direction: column;
-    justify-content: center;
-    align-items: center;
-    text-align: center;
-    padding: var(--space-6);
+.town-card.town-card-hero {
+  grid-column: span 6;
+  background: linear-gradient(
+    145deg,
+    color-mix(in srgb, var(--accent-primary) 14%, var(--surface-raised)),
+    var(--surface-raised)
+  );
+  border-color: var(--hairline-strong);
+  min-height: 184px;
 }
 
-.town-card.primary-action .card-icon {
-    font-size: 3rem;
-    margin-right: 0;
-    margin-bottom: var(--space-4);
-}
-
-.town-card:not(.primary-action) {
-    padding: var(--space-4);
-    flex: 1;
+.town-card.town-card-wide {
+  grid-column: span 6;
 }
 
 .town-card:hover:not(.disabled) {
-    border-color: rgba(0, 242, 255, 0.8);
-    box-shadow: 0 0 15px rgba(0, 242, 255, 0.3), inset 0 0 8px rgba(0, 242, 255, 0.1);
-    transform: translateY(-2px);
-}
-
-.town-card.primary-action:hover:not(.disabled) {
-    box-shadow: 0 0 25px rgba(0, 242, 255, 0.4), inset 0 0 12px rgba(0, 242, 255, 0.2);
+  transform: translateY(-3px);
+  border-color: var(--accent-primary);
+  background: var(--surface-interactive);
+  box-shadow: var(--bevel-top), 0 14px 28px rgba(0, 0, 0, 0.42);
 }
 
 .town-card.disabled {
-    border-color: rgba(255, 255, 255, 0.1);
-    background: rgba(10, 10, 10, 0.6);
-    cursor: not-allowed;
-    opacity: 0.6;
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: saturate(0.5);
 }
 
-.card-icon {
-    font-size: 2.5rem;
-    margin-right: var(--space-4);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.15));
+.town-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
 }
 
-.town-card.disabled .card-icon {
-    filter: grayscale(1);
-    opacity: 0.5;
+.town-card-glyph {
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+  color: var(--accent-primary);
+  font-size: 1.1rem;
+  flex-shrink: 0;
 }
 
-.card-content {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    flex: 1;
+.town-card.town-card-hero .town-card-glyph {
+  background: var(--accent-primary);
+  color: var(--accent-primary-text);
+  border-color: transparent;
 }
 
-.card-content h3 {
-    font-family: var(--font-primary);
-    font-size: var(--font-size-lg);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    color: #00f2ff;
-    text-shadow: 0 0 5px rgba(0, 242, 255, 0.3);
-    margin: 0 0 var(--space-1) 0;
-    padding: 0;
-    border: none;
-    text-align: left;
+.town-card-tag {
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  padding: 0.22rem 0.55rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-inset);
+  color: var(--ink-secondary);
+  border: 1px solid var(--hairline-subtle);
 }
 
-.town-card.primary-action .card-content h3 {
-    text-align: center;
-    font-size: var(--font-size-xl);
+.town-card-body h3 {
+  font-family: var(--font-display);
+  font-size: 1.08rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+  margin-bottom: 0.28rem;
+  letter-spacing: 0.02em;
 }
 
-.town-card.disabled .card-content h3 {
-    color: var(--text-muted);
-    text-shadow: none;
+.town-card-body p {
+  font-size: 0.84rem;
+  color: var(--ink-secondary);
+  line-height: 1.45;
 }
 
-.card-content p {
-    font-size: var(--font-size-xs);
-    color: var(--text-secondary);
-    margin-bottom: var(--space-3);
-    line-height: 1.4;
+.town-card-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-primary);
 }
 
-.card-action-text {
-    font-family: var(--font-primary);
-    font-size: var(--font-size-xs);
-    font-weight: bold;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    color: var(--accent-success);
-    margin-top: auto;
+.town-card.disabled .town-card-cta {
+  color: var(--ink-muted);
 }
 
-.card-action-text.active-text {
-    color: var(--accent-primary);
-}
-
-.card-action-text.disabled-text {
-    color: var(--accent-alert);
-}
-
-.town-card.disabled .card-action-text {
-    color: var(--text-muted);
-}
-
-/* ========================================= */
-/* Status Footer                             */
-/* ========================================= */
+/* Town Footer Status Bar */
 .party-status-footer {
-    width: 100%;
-    max-width: 800px;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: var(--space-3) var(--space-4);
-    background: rgba(0, 0, 0, 0.6);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: var(--radius-md);
-    margin-top: auto;
-    font-family: var(--font-primary);
-    font-size: var(--font-size-xs);
-    text-transform: uppercase;
-    letter-spacing: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 0.85rem 1.15rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+  font-size: 0.84rem;
 }
 
-.status-left, .status-right {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
+.party-status-footer .status-left,
+.party-status-footer .status-right {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
 }
 
-.status-label {
-    color: var(--text-muted);
+.party-status-footer .status-label {
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
 }
 
-.status-value {
-    color: var(--text-primary);
-    font-weight: bold;
+.party-status-footer .status-value {
+  color: var(--ink-primary);
+  font-weight: 600;
 }
 
-.status-value.status-active {
-    color: var(--accent-success);
-    text-shadow: 0 0 5px rgba(16, 185, 129, 0.4);
+.party-status-footer .status-active {
+  color: var(--status-healthy);
 }
 
-.status-value.status-inactive {
-    color: var(--accent-alert);
+.party-status-footer .status-inactive {
+  color: var(--status-warning);
 }
 
-
-/* ========================================= */
-/* Dashboard Panel Base Style                */
-/* Cyber panels with neon glow borders       */
-/* ========================================= */
-.dashboard-panel {
-    background: rgba(0, 20, 25, 0.75);
-    border: 1px solid rgba(0, 242, 255, 0.25);
-    box-shadow: 0 0 8px rgba(0, 242, 255, 0.08), inset 0 0 4px rgba(0, 242, 255, 0.04);
-    backdrop-filter: blur(8px);
-    border-radius: var(--radius-lg);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    transition: border-color 0.2s, box-shadow 0.2s;
-    position: relative;
-    flex: 1;
-    min-height: 0;
-}
-
-.dashboard-panel:hover {
-    border-color: rgba(0, 242, 255, 0.5);
-    box-shadow: 0 0 15px rgba(0, 242, 255, 0.15), inset 0 0 8px rgba(0, 242, 255, 0.06);
-}
-
-
-/* ========================================= */
-/* Panel Header                              */
-/* ========================================= */
-.panel-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    padding: var(--space-3) var(--space-4);
-    background: rgba(0, 0, 0, 0.4);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    flex-shrink: 0;
-}
-
-.panel-title {
-    font-family: var(--font-primary);
-    font-size: var(--font-size-lg);
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 2px;
-    color: #00f2ff;
-    text-shadow: 0 0 5px rgba(0, 242, 255, 0.5), 0 0 10px rgba(0, 242, 255, 0.25);
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-}
-
-.panel-title .icon {
-    font-size: 1.2em;
-    filter: drop-shadow(0 0 5px currentColor);
-}
-
-
-/* ========================================= */
-/* Panel Top Right Controls                  */
-/* ========================================= */
-.panel-controls {
-    display: flex;
-    gap: var(--space-2);
-}
-
-.panel-btn-icon {
-    background: transparent;
-    border: 1px solid transparent;
-    color: var(--text-muted);
-    font-size: var(--font-size-sm);
-    padding: 4px;
-    width: 24px;
-    height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: var(--radius-sm);
-    cursor: pointer;
-    transition: all 0.2s;
-}
-
-.panel-btn-icon:hover {
-    color: var(--text-primary);
-    background: rgba(255, 255, 255, 0.1);
-    border-color: rgba(255, 255, 255, 0.2);
-}
-
-
-/* ========================================= */
-/* Panel Content Area                        */
-/* ========================================= */
-.panel-content {
-    flex: 1;
-    padding: var(--space-4);
-    overflow-y: auto;
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-3);
-    position: relative;
-    min-height: 0;
-}
-
-
-/* ========================================= */
-/* Panel Footer / Status Area                */
-/* ========================================= */
-.panel-footer {
-    padding: var(--space-2) var(--space-4);
-    border-top: 1px solid rgba(255, 255, 255, 0.05);
-    font-size: var(--font-size-xs);
-    color: var(--text-muted);
-    background: rgba(0, 0, 0, 0.2);
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    flex-shrink: 0;
-}
-
-.panel-footer .status {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-}
-
-.panel-footer .status::before {
-    content: '';
-    display: block;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: currentColor;
-    box-shadow: 0 0 4px currentColor;
-}
-
-.status-active {
-    color: var(--accent-success);
-}
-
-.status-critical {
-    color: var(--accent-alert);
-}
-
-.status-warning {
-    color: var(--accent-warning);
-}
-
-.status-neutral {
-    color: var(--text-muted);
-}
-
-
-/* ========================================= */
-/* Specific Panel Accent Colors              */
-/* ========================================= */
-
-/* AgentOps — green accent */
-.panel-agentops {
-    border-top: 3px solid var(--accent-success);
-}
-
-.panel-agentops .panel-title .icon {
-    color: var(--accent-success);
-}
-
-/* Link Status — red/alert accent */
-.panel-network {
-    border-top: 3px solid var(--accent-alert);
-}
-
-.panel-network .panel-title .icon {
-    color: var(--accent-alert);
-}
-
-/* Data Vault — primary cyan accent */
-.panel-data {
-    border-top: 3px solid var(--accent-primary);
-}
-
-/* Med-Bay — warning amber accent */
-.panel-restoration {
-    border-top: 3px solid var(--accent-warning);
-}
-
-.panel-restoration .panel-title .icon {
-    color: var(--accent-warning);
-}
-
-/* Strike Team — primary cyan accent */
-.panel-manifest {
-    border-top: 3px solid var(--accent-primary);
-}
-
-.panel-manifest .panel-title .icon {
-    color: var(--accent-primary);
-}
-
-/* Signal Feed — success green accent */
-.panel-news {
-    border-top: 3px solid var(--accent-success);
-}
-
-.panel-news .panel-title .icon {
-    color: var(--accent-success);
-}
-
-
-/* ========================================= */
-/* Inner Content Components                  */
-/* ========================================= */
-.data-table-row {
-    display: flex;
-    justify-content: space-between;
-    padding: var(--space-2) 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.05);
-    font-size: var(--font-size-sm);
-}
-
-.data-table-row:last-child {
-    border-bottom: none;
-}
-
-.big-stat {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: var(--space-4);
-    background: rgba(0, 0, 0, 0.3);
-    border-radius: var(--radius-md);
-    border: 1px solid rgba(255, 255, 255, 0.05);
-}
-
-.big-stat-value {
-    font-size: var(--font-size-3xl);
-    font-weight: 700;
-    color: var(--text-primary);
-    line-height: 1.1;
-}
-
-.big-stat-label {
-    font-size: var(--font-size-xs);
-    letter-spacing: 1px;
-    text-transform: uppercase;
-    color: var(--text-muted);
-}
-
-.big-stat.critical .big-stat-value {
-    color: var(--accent-alert);
-    text-shadow: 0 0 10px var(--glow-alert);
-}
-
-.big-stat.healthy .big-stat-value {
-    color: var(--accent-success);
-    text-shadow: 0 0 10px var(--glow-success);
-}
-
-
-/* ========================================= */
-/* Panel Info Row (Horizontal icon + text)   */
-/* ========================================= */
-.panel-info-row {
-    display: flex;
-    align-items: center;
-    gap: var(--space-4);
-}
-
-.panel-info-icon {
-    font-size: 2.2rem;
-    flex-shrink: 0;
-    filter: drop-shadow(0 0 5px rgba(255, 255, 255, 0.15));
-}
-
-.panel-info-text {
-    display: flex;
-    flex-direction: column;
-    gap: 2px;
-    font-family: var(--font-primary);
-    font-size: var(--font-size-sm);
-    color: var(--text-primary);
-}
-
-
-/* ========================================= */
-/* Status Badge (bordered inline badge)      */
-/* ========================================= */
-.panel-status-badge {
-    margin-top: auto;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid rgba(255, 255, 255, 0.15);
-    border-radius: var(--radius-sm);
-    font-family: var(--font-primary);
-    font-size: var(--font-size-xs);
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    text-align: center;
-    color: var(--text-muted);
-}
-
-.panel-status-badge.status-critical {
-    color: var(--accent-alert);
-    border-color: rgba(150, 12, 25, 0.4);
-}
-
-.panel-status-badge.status-alert {
-    color: var(--accent-primary);
-    border-color: rgba(34, 211, 238, 0.3);
-}
-
-
-/* ========================================= */
-/* Action Buttons in Panels                  */
-/* ========================================= */
-.panel-actions {
-    margin-top: auto;
-    display: flex;
-    gap: var(--space-2);
-}
-
-.panel-action-btn {
-    flex: 1;
-    padding: var(--space-2) var(--space-3);
-    background: rgba(0, 242, 255, 0.05);
-    border: 1px solid rgba(0, 242, 255, 0.3);
-    color: #00f2ff;
-    font-family: var(--font-primary);
-    font-size: var(--font-size-xs);
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    cursor: pointer;
-    transition: all 0.2s;
-    text-align: center;
-    border-radius: var(--radius-sm);
-    text-shadow: 0 0 4px rgba(0, 242, 255, 0.3);
-}
-
-.panel-action-btn:hover:not(:disabled) {
-    background: rgba(0, 242, 255, 0.15);
-    color: #fff;
-    border-color: #00f2ff;
-    box-shadow: 0 0 12px rgba(0, 242, 255, 0.3);
-    text-shadow: 0 0 6px rgba(0, 242, 255, 0.5);
-}
-
-.panel-action-btn.primary {
-    border-color: rgba(0, 242, 255, 0.5);
-    color: #00f2ff;
-}
-
-.panel-action-btn:disabled {
-    opacity: 0.3;
-    cursor: not-allowed;
-}
-
-/* Alert-styled action button */
-.panel-action-btn.alert {
-    border-color: rgba(255, 60, 60, 0.4);
-    color: var(--accent-alert);
-    background: rgba(255, 60, 60, 0.05);
-}
-
-.panel-action-btn.alert:hover:not(:disabled) {
-    background: rgba(255, 60, 60, 0.15);
-    border-color: var(--accent-alert);
-    box-shadow: 0 0 12px rgba(255, 60, 60, 0.3);
-}
-
-
-/* ========================================= */
-/* Status Indicator in Panel Header          */
-/* ========================================= */
-.status-indicator {
-    font-size: var(--font-size-xs);
-    text-transform: uppercase;
-    letter-spacing: 1px;
-    color: var(--accent-success);
-    text-shadow: 0 0 4px var(--accent-success);
-}
-
-
-/* ========================================= */
-/* Scanlines / CRT Effect                    */
-/* ========================================= */
-.crt-overlay {
-    background: linear-gradient(rgba(18, 16, 16, 0) 50%,
-            rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg,
-            rgba(255, 0, 0, 0.06),
-            rgba(0, 255, 0, 0.02),
-            rgba(0, 0, 255, 0.06));
-    background-size: 100% 2px, 3px 100%;
-    pointer-events: none;
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 100%;
-    height: 100%;
-    z-index: 10;
-    opacity: 0.6;
-    animation: flicker 0.15s infinite;
-}
-
-/* Rolling scanline */
-.crt-overlay::after {
-    content: " ";
-    display: block;
-    position: absolute;
-    top: 0;
-    left: 0;
-    bottom: 0;
-    right: 0;
-    background: linear-gradient(rgba(18, 16, 16, 0) 50%,
-            rgba(0, 0, 0, 0.1) 50%);
-    background-size: 100% 4px;
-    z-index: 2;
-    animation: scanline 10s linear infinite;
-    pointer-events: none;
-}
-
-
-/* ========================================= */
-/* Animations                                */
-/* ========================================= */
-@keyframes flicker {
-    0% {
-        opacity: 0.55;
-    }
-
-    5% {
-        opacity: 0.6;
-    }
-
-    10% {
-        opacity: 0.55;
-    }
-
-    15% {
-        opacity: 0.6;
-    }
-
-    20% {
-        opacity: 0.55;
-    }
-
-    50% {
-        opacity: 0.55;
-    }
-
-    55% {
-        opacity: 0.6;
-    }
-
-    60% {
-        opacity: 0.55;
-    }
-
-    100% {
-        opacity: 0.55;
-    }
-}
-
-@keyframes scanline {
-    0% {
-        transform: translateY(0);
-    }
-
-    100% {
-        transform: translateY(100vh);
-    }
-}
-
-
-/* ========================================= */
-/* Enhanced Panel Hover                      */
-/* ========================================= */
-.dashboard-panel:hover .panel-title {
-    text-shadow: 0 0 8px rgba(0, 242, 255, 0.6), 2px 0 var(--accent-alert), -2px 0 rgba(0, 242, 255, 0.8);
-}
-
-
-/* ========================================= */
-/* Responsive                                */
-/* ========================================= */
-@media (max-width: 1200px) {
-    .dashboard-body {
-        grid-template-columns: 1fr 1fr;
-    }
-
-    .dashboard-center {
-        display: none;
-    }
-}
-
-@media (max-width: 768px) {
-    .dashboard-body {
-        grid-template-columns: 1fr;
-    }
-
-    .dashboard-logo img {
-        max-height: 80px;
-    }
+@media (max-width: 820px) {
+  .town-menu {
+    padding: 1.2rem;
+  }
+
+  .town-card,
+  .town-card.town-card-hero,
+  .town-card.town-card-wide {
+    grid-column: span 12;
+    min-height: 132px;
+  }
 }

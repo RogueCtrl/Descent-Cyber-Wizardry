@@ -1,0 +1,6 @@
+{
+  "projects": {
+    "default": "electric-rope-ztpdm",
+    "production": "electric-rope-ztpdm"
+  }
+}

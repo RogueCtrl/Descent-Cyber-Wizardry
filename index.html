@@ -1,53 +1,275 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="cyber">
 
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Descent: Cyber Wizardry</title>
-    <link rel="icon"
-        href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⚡</text></svg>">
-    <link rel="stylesheet" href="styles/main.css">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta
+    name="description"
+    content="Descent: Cyber Wizardry — A modern stylized first-person dungeon crawler with dual Fantasy and Cyber Vault modes."
+  />
+  <title>Descent: Cyber Wizardry</title>
+  <link
+    rel="icon"
+    href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>❖</text></svg>"
+  />
+  <link rel="stylesheet" href="styles/main.css" />
 </head>
 
-<body>
-    <div id="game-container">
-        <canvas id="game-canvas" width="800" height="600"></canvas>
-        <!-- Hidden container to preserve canvas during combat -->
-        <div id="canvas-storage" style="display: none;"></div>
-        <div id="ui-overlay">
-            <div id="character-panel" class="panel">
-                <h3 data-text-key="party">Strike Team</h3>
-                <div id="party-display"></div>
-            </div>
-            <div id="game-panel" class="panel">
-                <div id="viewport" class="viewport"></div>
-                <div id="message-log" class="message-log"></div>
-            </div>
-            <div id="control-panel" class="panel">
-                <div id="movement-controls">
-                    <button id="move-forward">Forward</button>
-                    <button id="turn-left">Turn Left</button>
-                    <button id="turn-right">Turn Right</button>
-                    <button id="move-backward">Backward</button>
-                </div>
-                <div id="action-controls">
-                    <button id="cast-spell">Cast Spell</button>
-                    <button id="use-item">Use Item</button>
-                    <button id="rest">Rest</button>
-                    <button id="search">Search</button>
-                    <button id="camp">Camp</button>
-                    <button id="open-door" style="display: none;">Open Door</button>
-                </div>
-                <div id="audio-controls">
-                    <button id="toggle-audio" title="Toggle Music">🎵</button>
-                </div>
-            </div>
-        </div>
+<body class="game-state-loading">
+  <div id="game-container">
+    <!-- Full-Bleed Live 3D Stage (Three.js + Optional Classic Wireframe Canvas) -->
+    <div id="stage-root" aria-label="Dungeon Viewport">
+      <canvas id="game-canvas" width="1280" height="720"></canvas>
+      <div id="stage-vignette" aria-hidden="true"></div>
     </div>
 
-    <!-- Game Entry Point (Vite ES module) -->
-    <script type="module" src="/src/main.ts"></script>
+    <!-- Floating 3D-Projected Combat Popups & Screen Flash Layer -->
+    <div id="combat-fx-layer" aria-hidden="true"></div>
+
+    <!-- Hidden container retained for legacy combat compatibility -->
+    <div id="canvas-storage" style="display: none;"></div>
+
+    <!-- Full-Viewport Translucent Game HUD -->
+    <div id="ui-overlay">
+      <!-- Top Floating Navigation & Tools Bar -->
+      <header id="hud-top-bar">
+        <div id="hud-location" class="hud-pill tactile-surface">
+          <div class="hud-floor-badge">
+            <span class="hud-floor-label" data-text-key="sector_depth">Depth</span>
+            <strong id="hud-floor-value">1</strong>
+          </div>
+          <div class="hud-divider"></div>
+          <div class="hud-compass" aria-label="Compass">
+            <span class="compass-dir" data-dir="3">W</span>
+            <span class="compass-dir active" id="hud-facing-badge" data-dir="0">N</span>
+            <span class="compass-dir" data-dir="1">E</span>
+            <span class="compass-dir" data-dir="2">S</span>
+          </div>
+          <div class="hud-divider"></div>
+          <div id="hud-coords" class="hud-coords">10, 10</div>
+        </div>
+
+        <div id="hud-quick-tools" class="hud-pill tactile-surface">
+          <button
+            id="hud-theme-toggle"
+            class="hud-icon-btn"
+            type="button"
+            title="Switch World Theme (Cyber / Fantasy)"
+          >
+            <span id="hud-theme-label">Cyber</span>
+          </button>
+          <button
+            id="hud-render-toggle"
+            class="hud-icon-btn"
+            type="button"
+            title="Switch Renderer (3D Stylized / Classic Wireframe)"
+          >
+            <span id="hud-render-label">3D</span>
+          </button>
+          <div id="audio-controls">
+            <button id="toggle-audio" class="hud-icon-btn" type="button" title="Toggle Audio">
+              ♪
+            </button>
+          </div>
+          <button
+            id="hud-map-toggle"
+            class="hud-icon-btn"
+            type="button"
+            title="Toggle Full Map (M)"
+          >
+            Map <span class="kbd-hint">M</span>
+          </button>
+          <button
+            id="hud-town-btn"
+            class="hud-icon-btn"
+            type="button"
+            title="Game Menu (Esc)"
+          >
+            Menu <span class="kbd-hint">Esc</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Top-Right Stylized Minimap Card -->
+      <aside id="hud-minimap-card" class="tactile-surface" title="Click or press M to expand map">
+        <canvas id="minimap-canvas" width="168" height="168"></canvas>
+        <div class="minimap-footer">
+          <span id="minimap-zone-label" data-text-key="dungeon">Corrupted Network</span>
+          <span class="kbd-hint">M</span>
+        </div>
+      </aside>
+
+      <!-- Center Viewport (Interactive 3D pass-through during exploration, floating combat HUD in combat) -->
+      <main id="game-panel">
+        <div id="viewport" class="viewport"></div>
+        <div id="world-hover-tooltip" class="world-hover-tooltip" style="display: none;"></div>
+        <div id="contextual-prompt" class="contextual-prompt" style="display: none;"></div>
+      </main>
+
+      <!-- Bottom-Left Floating Chronicle / Event Ticker -->
+      <section id="hud-log-shell" class="tactile-surface" aria-label="Event Chronicle">
+        <div class="hud-log-header">
+          <span class="hud-log-title" data-text-key="chronicle_label">Chronicle</span>
+          <button
+            id="hud-log-expand"
+            class="hud-log-toggle"
+            type="button"
+            title="Expand or Collapse Log (L)"
+          >
+            Expand <span class="kbd-hint">L</span>
+          </button>
+        </div>
+        <div id="message-log" class="message-log"></div>
+      </section>
+
+      <!-- Bottom-Center Tactile Party Dock -->
+      <section id="character-panel" class="party-dock-shell" aria-label="Party Status">
+        <h3 class="sr-only" data-text-key="party">Strike Team</h3>
+        <div id="party-display" class="party-dock-grid"></div>
+      </section>
+
+      <!-- Bottom-Right Compact Navigation & Quick Actions -->
+      <aside id="control-panel" class="hud-controls-shell tactile-surface" aria-label="Controls">
+        <div id="movement-controls" class="compass-pad">
+          <button id="turn-left" class="pad-btn" type="button" title="Turn Left (A / ←)">
+            <span class="pad-glyph">↶</span>
+            <span class="pad-key">A</span>
+          </button>
+          <button id="move-forward" class="pad-btn pad-primary" type="button" title="Move Forward (W / ↑)">
+            <span class="pad-glyph">▲</span>
+            <span class="pad-key">W</span>
+          </button>
+          <button id="turn-right" class="pad-btn" type="button" title="Turn Right (D / →)">
+            <span class="pad-glyph">↷</span>
+            <span class="pad-key">D</span>
+          </button>
+          <button id="move-backward" class="pad-btn pad-back" type="button" title="Step Backward (S / ↓)">
+            <span class="pad-glyph">▼</span>
+            <span class="pad-key">S</span>
+          </button>
+        </div>
+
+        <div id="action-controls" class="quick-actions-grid">
+          <button id="open-door" class="qa-btn qa-highlight" type="button" style="display: none;">
+            Open Door
+          </button>
+          <button id="search" class="qa-btn" type="button" title="Search Nearby (E)">
+            <span data-text-key="action_search">Search</span>
+          </button>
+          <button id="cast-spell" class="qa-btn" type="button" title="Cast Spell">
+            <span data-text-key="action_spell">Spell</span>
+          </button>
+          <button id="use-item" class="qa-btn" type="button" title="Use Item">
+            <span data-text-key="action_item">Items</span>
+          </button>
+          <button id="rest" class="qa-btn" type="button" title="Rest Party">
+            <span data-text-key="action_rest">Rest</span>
+          </button>
+          <button id="camp" class="qa-btn" type="button" title="Make Camp & Save">
+            <span data-text-key="action_camp">Camp</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Full-Floor Automap Modal Overlay -->
+    <div id="automap-overlay" class="automap-overlay" style="display: none;">
+      <div class="automap-card tactile-surface">
+        <div class="automap-header">
+          <div>
+            <h2 id="automap-title">Floor 1 — Cartography</h2>
+            <p class="automap-subtitle">Explored sectors persist across all expeditions</p>
+          </div>
+          <button id="automap-close" class="btn-secondary" type="button">Close <span class="kbd-hint">M</span></button>
+        </div>
+        <div class="automap-body">
+          <canvas id="automap-canvas" width="520" height="520"></canvas>
+          <div class="automap-legend">
+            <div class="legend-item"><span class="legend-swatch swatch-player"></span> Party Position</div>
+            <div class="legend-item"><span class="legend-swatch swatch-door"></span> Doorway</div>
+            <div class="legend-item"><span class="legend-swatch swatch-treasure"></span> Cache / Chest</div>
+            <div class="legend-item"><span class="legend-swatch swatch-up"></span> Ascend / Exit</div>
+            <div class="legend-item"><span class="legend-swatch swatch-down"></span> Descend Deeper</div>
+            <div class="legend-item"><span class="legend-swatch swatch-enemy"></span> Hostile Signal</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modern Title / Launch Screen (Floats over live 3D Corridor) -->
+    <div id="title-screen" class="title-screen" style="display: none;">
+      <div class="title-scrim"></div>
+      <div class="title-content">
+        <div class="title-emblem" aria-hidden="true">❖</div>
+        <h1 class="title-wordmark">DESCENT</h1>
+        <p class="title-tagline" id="title-tagline">Cyber Wizardry — First-Person Dungeon Crawler</p>
+
+        <!-- Live Aesthetic Mode Switcher -->
+        <div class="title-mode-switch tactile-surface" role="group" aria-label="Aesthetic Mode">
+          <button type="button" class="mode-pill active" data-mode="cyber" id="title-mode-cyber">
+            Cyber Vault
+          </button>
+          <button type="button" class="mode-pill" data-mode="classic" id="title-mode-classic">
+            Classic Ruins
+          </button>
+        </div>
+
+        <!-- Primary Actions Card -->
+        <div class="title-actions-panel tactile-surface">
+          <div id="title-continue-wrap" style="display: none;">
+            <button id="title-continue-btn" class="title-cta title-cta-primary" type="button">
+              <span class="cta-main">Continue Expedition</span>
+              <span class="cta-meta" id="title-continue-meta"></span>
+            </button>
+          </div>
+
+          <div class="title-quick-row">
+            <input
+              type="text"
+              id="title-party-name"
+              class="title-party-input"
+              maxlength="28"
+              placeholder="Name your Strike Team (optional)..."
+              aria-label="Party Name"
+            />
+            <button id="title-quick-dive-btn" class="title-cta title-cta-primary" type="button">
+              <span class="cta-main" id="title-quick-dive-label">Quick Dive</span>
+              <span class="cta-meta">4-hero squad straight into Floor 1</span>
+            </button>
+          </div>
+
+          <div class="title-secondary-row">
+            <button id="title-town-btn" class="btn-secondary" type="button">
+              Enter Town Hub
+            </button>
+            <button id="title-audio-btn" class="btn-ghost" type="button">
+              Audio: On
+            </button>
+          </div>
+        </div>
+
+        <p class="title-controls-hint">
+          <span class="kbd-hint">W</span><span class="kbd-hint">A</span><span class="kbd-hint">S</span><span class="kbd-hint">D</span> Move &amp; Turn · Click Doors &amp; Chests in 3D · <span class="kbd-hint">M</span> Map · <span class="kbd-hint">Esc</span> Menu
+        </p>
+      </div>
+    </div>
+
+    <!-- Stylized Atmospheric Boot Loading Screen -->
+    <div id="boot-loading-screen" class="boot-loading-screen">
+      <div class="boot-card tactile-surface">
+        <div class="boot-emblem">❖</div>
+        <div class="boot-title">DESCENT</div>
+        <div class="boot-status" id="boot-status-text">Initializing dungeon architecture...</div>
+        <div class="boot-track">
+          <div class="boot-fill" id="boot-progress-fill" style="width: 14%;"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Entry Point (Vite ES module) -->
+  <script type="module" src="/src/main.ts"></script>
 </body>
 
 </html>
