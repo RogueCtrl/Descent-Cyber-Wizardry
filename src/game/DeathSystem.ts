@@ -25,10 +25,19 @@ export class DeathSystem {
     // Temple service configurations
     this.templeServices = {
       healing: {
-        name: 'Healing',
+        name: 'Healing & Purification',
         baseCost: 50,
-        description: 'Restore HP and cure diseases',
-        requirements: ['alive'],
+        description: 'Restore full HP and cure status ailments',
+        requirements: [
+          'ok',
+          'alive',
+          'unconscious',
+          'poisoned',
+          'paralyzed',
+          'petrified',
+          'confused',
+          'scrambled',
+        ],
       },
       resurrection: {
         name: 'Resurrection',
@@ -36,7 +45,7 @@ export class DeathSystem {
         description: 'Bring back the recently dead',
         requirements: ['dead'],
         baseSuccessChance: 85,
-        agingMonths: Random.integer(1, 6),
+        agingRange: [1, 6],
       },
       restoration: {
         name: 'Restoration',
@@ -44,7 +53,7 @@ export class DeathSystem {
         description: 'Restore from ashes',
         requirements: ['ashes'],
         baseSuccessChance: 60,
-        agingMonths: Random.integer(3, 12),
+        agingRange: [3, 12],
       },
       miracle: {
         name: 'Divine Miracle',
@@ -52,8 +61,51 @@ export class DeathSystem {
         description: 'Last hope for the lost',
         requirements: ['lost'],
         baseSuccessChance: 30,
-        agingMonths: Random.integer(6, 24),
+        agingRange: [6, 24],
       },
+    };
+  }
+
+  /**
+   * Normalize character status to lowercase for consistent comparisons
+   */
+  normalizeStatus(character: any): string {
+    return String(character?.status || 'ok').toLowerCase();
+  }
+
+  /**
+   * Heal a living or unconscious character to full HP and clear curable ailments
+   */
+  healCharacter(character: any) {
+    const status = this.normalizeStatus(character);
+    if (
+      status === this.DEATH_STATES.DEAD ||
+      status === this.DEATH_STATES.ASHES ||
+      status === this.DEATH_STATES.LOST
+    ) {
+      return {
+        success: false,
+        cost: 0,
+        message: `${character.name} requires resurrection rather than standard healing.`,
+      };
+    }
+
+    const cost = this.calculateRevivalCost(character, 'healing');
+    character.currentHP = character.maxHP;
+    character.status = 'ok';
+    character.isAlive = true;
+    if (Array.isArray(character.conditions)) {
+      character.conditions = [];
+    }
+    delete character.deathTimestamp;
+    delete character.deathContext;
+
+    this.eventSystem.emit('character-healed', { character, cost });
+
+    return {
+      success: true,
+      cost,
+      message: `${character.name} has been fully healed (${character.currentHP}/${character.maxHP} HP) and cured of ailments.`,
     };
   }
 
@@ -122,8 +174,14 @@ export class DeathSystem {
       throw new Error(`Unknown resurrection service: ${serviceType}`);
     }
 
+    if (serviceType === 'healing') {
+      return this.healCharacter(character);
+    }
+
+    const normalizedStatus = this.normalizeStatus(character);
+
     // Validate character can receive this service
-    if (!service.requirements.includes(character.status)) {
+    if (!service.requirements.includes(normalizedStatus)) {
       return {
         success: false,
         message: `${character.name} cannot receive ${service.name} (status: ${character.status})`,
@@ -148,11 +206,16 @@ export class DeathSystem {
       // Successful resurrection
       character.status = 'ok';
       character.isAlive = true;
-      character.currentHP = 1; // Start with 1 HP
+      character.currentHP = Math.max(1, Math.floor((character.maxHP || 10) * 0.25));
 
-      // Apply aging effect
-      const agingMonths = service.agingMonths || Random.integer(1, 6);
-      character.ageCharacter(agingMonths);
+      // Apply aging effect dynamically per attempt
+      const [minAge, maxAge] = service.agingRange || [1, 6];
+      const agingMonths = Random.integer(minAge, maxAge);
+      if (typeof character.ageCharacter === 'function') {
+        character.ageCharacter(agingMonths);
+      } else {
+        character.age = (character.age || 18) + agingMonths / 12;
+      }
       result.agingEffect = agingMonths;
       result.message = `${character.name} has been successfully restored! Aged ${agingMonths} months.`;
 
@@ -182,7 +245,7 @@ export class DeathSystem {
    * @returns {Object} Degradation result
    */
   degradeDeathState(character: any) {
-    const currentStatus = character.status;
+    const currentStatus = this.normalizeStatus(character);
     let newStatus;
     let message;
 
@@ -226,21 +289,22 @@ export class DeathSystem {
     temple: Record<string, any> = {}
   ) {
     const service = this.templeServices[serviceType];
+    if (serviceType === 'healing') return 100;
     let baseChance = service.baseSuccessChance || 50;
 
-    // Character attribute modifiers
-    const piety = character.piety || 10;
-    const luck = character.luck || 10;
+    // Character attribute modifiers (support both nested attributes and flat properties)
+    const piety = character.attributes?.piety ?? character.piety ?? 10;
+    const luck = character.attributes?.luck ?? character.luck ?? 10;
 
     // Higher piety helps with divine magic
     const pietyBonus = Math.floor((piety - 10) / 2);
     const luckBonus = Math.floor((luck - 10) / 4);
 
     // Age penalty - older characters are harder to resurrect
-    const agePenalty = Math.max(0, Math.floor((character.age - 30) / 5));
+    const agePenalty = Math.max(0, Math.floor(((character.age || 18) - 30) / 5));
 
     // Level bonus - higher level characters are more resilient
-    const levelBonus = Math.floor(character.level / 2);
+    const levelBonus = Math.floor((character.level || 1) / 2);
 
     // Temple quality modifier
     const templeBonus = (temple as any).quality || 0;
@@ -273,20 +337,25 @@ export class DeathSystem {
     const service = this.templeServices[serviceType];
     if (!service) return 0;
 
-    let baseCost = service.baseCost;
+    const baseCost = service.baseCost;
+    const normalizedStatus = this.normalizeStatus(character);
 
     // Level modifier - higher level characters cost more
-    const levelMultiplier = 1 + (character.level - 1) * 0.1;
+    const levelMultiplier = 1 + ((character.level || 1) - 1) * 0.1;
+
+    if (serviceType === 'healing') {
+      return Math.floor(baseCost * levelMultiplier);
+    }
 
     // Status modifier - worse states cost more
-    const statusMultipliers = {
-      [this.DEATH_STATES.UNCONSCIOUS]: 0.1,
+    const statusMultipliers: Record<string, number> = {
+      [this.DEATH_STATES.UNCONSCIOUS]: 0.2,
       [this.DEATH_STATES.DEAD]: 1.0,
-      [this.DEATH_STATES.ASHES]: 2.0,
-      [this.DEATH_STATES.LOST]: 5.0,
+      [this.DEATH_STATES.ASHES]: 1.5,
+      [this.DEATH_STATES.LOST]: 2.0,
     };
 
-    const statusMultiplier = statusMultipliers[character.status] || 1.0;
+    const statusMultiplier = statusMultipliers[normalizedStatus] || 1.0;
 
     return Math.floor(baseCost * levelMultiplier * statusMultiplier);
   }
@@ -297,7 +366,8 @@ export class DeathSystem {
    * @returns {boolean} Whether revival is possible
    */
   canAttemptRevival(character: any) {
-    return character.status !== this.DEATH_STATES.LOST && character.status !== 'OK';
+    const status = this.normalizeStatus(character);
+    return status !== this.DEATH_STATES.LOST && status !== 'ok';
   }
 
   /**
@@ -307,11 +377,12 @@ export class DeathSystem {
    */
   getAvailableServices(character: any) {
     const available: any[] = [];
+    const status = this.normalizeStatus(character);
 
     for (const [serviceKey, service] of Object.entries(this.templeServices)) {
       if (
-        service.requirements.includes(character.status) ||
-        (character.status === 'OK' && service.requirements.includes('alive'))
+        service.requirements.includes(status) ||
+        (status === 'ok' && service.requirements.includes('alive'))
       ) {
         available.push({
           key: serviceKey,
@@ -332,7 +403,7 @@ export class DeathSystem {
    * @returns {Object} Recovery result
    */
   handleNaturalRecovery(character: any, hours = 8) {
-    if (character.status !== this.DEATH_STATES.UNCONSCIOUS) {
+    if (this.normalizeStatus(character) !== this.DEATH_STATES.UNCONSCIOUS) {
       return { success: false, message: 'Character is not unconscious' };
     }
 

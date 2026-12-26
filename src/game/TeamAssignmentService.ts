@@ -92,20 +92,65 @@ export class TeamAssignmentService {
     try {
       console.log(`Assigning character ${character.name} to Strike Team...`);
 
-      // Get current active party or create one
-      let activeParty = (await Storage.loadActiveParty()) as TeamParty | null;
+      // Get current active party
+      const activeParty = (await Storage.loadActiveParty()) as TeamParty | null;
+      let targetParty: TeamParty | null = null;
 
-      if (!activeParty) {
-        // Create new default team for character
-        console.log('No active party found, creating new Strike Team');
-        activeParty = (await Storage.createNewActiveParty(
-          `${character.name}'s Strike Team`
-        )) as TeamParty;
+      if (activeParty) {
+        const maxSize = activeParty.maxSize || 4;
+        const currentCount = Array.isArray(activeParty.memberIds)
+          ? activeParty.memberIds.length
+          : activeParty.memberCount || 0;
+
+        if (currentCount < maxSize && !activeParty.campId && !activeParty.isLost) {
+          targetParty = activeParty;
+        }
       }
 
-      // Assign character to team
-      character.partyId = activeParty.id;
-      character.originalTeamAssignment = activeParty.id;
+      if (!targetParty) {
+        if (!activeParty) {
+          // No active party exists at all — create and activate a new Strike Team
+          console.log('No active party found, creating new active Strike Team');
+          targetParty = (await Storage.createNewActiveParty(
+            `${character.name}'s Strike Team`
+          )) as TeamParty;
+        } else {
+          // Active party is already full (4/4) — find a non-full standby team in Town or create a new Reserve Squad
+          const allParties = (await Storage.loadAllParties()) as TeamParty[];
+          const standbyTeam = Array.isArray(allParties)
+            ? allParties.find((p) => {
+                if (!p || p.id === activeParty.id || p.campId || p.isLost) return false;
+                if (p.name === 'Temporary Party' || p.name === 'Unnamed Party') return false;
+                const count = Array.isArray(p.memberIds) ? p.memberIds.length : p.memberCount || 0;
+                return count < (p.maxSize || 4);
+              })
+            : null;
+
+          if (standbyTeam) {
+            targetParty = standbyTeam;
+          } else {
+            const reserveId = `party_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+            targetParty = {
+              id: reserveId,
+              name: `${character.name}'s Reserve Squad`,
+              memberIds: [],
+              memberCount: 0,
+              aliveCount: 0,
+              maxSize: 4,
+              gold: 100,
+              isInTown: true,
+              campId: null,
+              isLost: false,
+              dateCreated: Date.now(),
+              lastModified: Date.now(),
+            };
+          }
+        }
+      }
+
+      // Assign character to target team
+      character.partyId = targetParty.id;
+      character.originalTeamAssignment = targetParty.id;
       character.teamAssignmentDate = new Date().toISOString();
       character.availability = 'in_party';
 
@@ -115,25 +160,23 @@ export class TeamAssignmentService {
       }
 
       // Add to party members list if needed
-      if (!activeParty.memberIds) {
-        activeParty.memberIds = [];
+      if (!targetParty.memberIds) {
+        targetParty.memberIds = [];
       }
 
       // Only add if not already in the party
-      if (!activeParty.memberIds.includes(character.id)) {
-        activeParty.memberIds.push(character.id);
-
-        // Update party member count
-        activeParty.memberCount = activeParty.memberIds.length;
-        activeParty.aliveCount = activeParty.memberIds.length; // Assume all new members are alive
+      if (!targetParty.memberIds.includes(character.id)) {
+        targetParty.memberIds.push(character.id);
+        targetParty.memberCount = targetParty.memberIds.length;
+        targetParty.aliveCount = targetParty.memberIds.length;
       }
 
-      // Save both character and party
+      // Save both character and target party
       await Storage.saveCharacter(character);
-      await Storage.saveParty(activeParty);
+      await Storage.saveParty(targetParty);
 
-      console.log(`Character ${character.name} assigned to Strike Team: ${activeParty.name}`);
-      return activeParty;
+      console.log(`Character ${character.name} assigned to Strike Team: ${targetParty.name}`);
+      return targetParty;
     } catch (error: any) {
       console.error(`Failed to assign character ${character.name} to team:`, error);
       throw error;

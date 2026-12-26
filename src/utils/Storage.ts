@@ -2050,14 +2050,26 @@ export class Storage {
         lightRemaining: (campData as any).resources.lightRemaining,
       };
 
+      // Load persisted procedural dungeon layout if recorded on the camp
+      let dungeonData = null;
+      const savedDungeonId = (campData as any).location?.dungeonId;
+      if (savedDungeonId) {
+        try {
+          dungeonData = await this.loadDungeonState(savedDungeonId);
+        } catch (dungeonError: any) {
+          console.warn('Could not load saved dungeon state for camp:', dungeonError?.message);
+        }
+      }
+
       return {
         success: true,
         party,
         location: (campData as any).location,
+        dungeonData,
         campTime: (campData as any).campTime,
         timeCamped: Date.now() - (campData as any).campTime,
         dungeonProgress: (campData as any).dungeonProgress,
-        message: `${party.name} resumed exploration from floor ${(campData as any).location.currentFloor}.`,
+        message: `${party.name} resumed exploration from floor ${(campData as any).location?.currentFloor ?? 1}.`,
       };
     } catch (error: any) {
       console.error('Failed to resume camp with entity references:', error);

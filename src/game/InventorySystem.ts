@@ -56,6 +56,9 @@ export class InventorySystem {
 
     const modal = document.createElement('div');
     modal.className = 'modal inventory-modal';
+    requestAnimationFrame(() => {
+      modal.style.opacity = '1';
+    });
     modal.innerHTML = `
             <div class="modal-content inventory-container">
                 <div class="modal-header inventory-header">

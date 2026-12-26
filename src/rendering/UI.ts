@@ -8,6 +8,8 @@ import { Random } from '../utils/Random.ts';
 import { Storage } from '../utils/Storage.ts';
 import { EventSystem } from '../core/EventSystem.ts';
 import { GameState } from '../core/GameState.ts';
+import { deathSystem } from '../game/DeathSystem.ts';
+import { restSystem } from '../game/RestSystem.ts';
 import type { CharacterData } from '../types/index.ts';
 
 /**
@@ -27,6 +29,7 @@ export class UI {
   maxMessages: number;
   characterUI: CharacterUI;
   townModal: any;
+  templeModal: any;
   tradingPostModal: any;
   trainingModal: any;
   postCombatModal: any;
@@ -69,6 +72,9 @@ export class UI {
 
     // Town Modal
     this.townModal = null;
+
+    // Temple / Restoration Center Modal
+    this.templeModal = null;
 
     // Trading Post Modal
     this.tradingPostModal = null;
@@ -611,7 +617,14 @@ export class UI {
       const createBtn = this.partyDisplay.querySelector('#create-character-btn');
       if (createBtn) {
         createBtn.addEventListener('click', () => {
-          this.showCharacterCreation();
+          if (this.engine?.gameState?.setState) {
+            const transitioned = this.engine.gameState.setState('character-creation');
+            if (!transitioned) {
+              this.showCharacterCreation();
+            }
+          } else {
+            this.showCharacterCreation();
+          }
         });
       }
       return;
@@ -756,16 +769,25 @@ export class UI {
     let lastSaveText = 'Ready';
     let charStats: Record<string, any> | null = null;
     let hasCamps = false;
+    let campingCount = 0;
 
     try {
       charStats = await Storage.getCharacterStatistics();
-      const allParties = await Storage.loadAllParties();
-      if (allParties && (allParties as any).length > 0) {
-        const partiesWithMembers = (allParties as any).filter(
-          (p: any) => p.members && p.members.length > 0
-        );
-        hasCamps = (allParties as any).length > 1 || partiesWithMembers.length > 0;
-      }
+      const [allParties, campingParties] = await Promise.all([
+        Storage.loadAllParties(),
+        Storage.getCampingParties(),
+      ]);
+      campingCount = Array.isArray(campingParties) ? campingParties.length : 0;
+      const nonEmptyParties = Array.isArray(allParties)
+        ? allParties.filter((p: any) => {
+            const count =
+              p.memberCount ??
+              (Array.isArray(p.memberIds) ? p.memberIds.length : 0) ??
+              (Array.isArray(p.members) ? p.members.length : 0);
+            return Boolean(p.campId || p.isLost || count > 0);
+          })
+        : [];
+      hasCamps = campingCount > 0 || nonEmptyParties.length > 0;
     } catch (error: any) {
       console.error('Error fetching stats/camps for town:', error);
     }
@@ -774,6 +796,94 @@ export class UI {
       const date = new Date(charStats.lastModified);
       lastSaveText = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     }
+
+    // Determine whether active party needs Temple care (wounded, ailments, or fallen)
+    let needsCareCount = 0;
+    if (hasActiveParty && Array.isArray(partyObj.members)) {
+      needsCareCount = partyObj.members.filter((m: any) => {
+        const st = String(m.status || 'ok').toLowerCase();
+        return !m.isAlive || st !== 'ok' || (m.currentHP ?? 0) < (m.maxHP ?? 1);
+      }).length;
+    }
+
+    const squadStripHTML = hasActiveParty
+      ? `
+        <div class="town-squad-strip">
+          <div class="town-squad-strip-head">
+            <div class="town-squad-title">
+              <strong>${partyObj.name || (isCyber ? 'Active Strike Team' : 'Active Party')}</strong>
+              <span class="town-squad-pill">${partyObj.aliveMembers.length}/${partyObj.size} Ready</span>
+              <span class="town-squad-pill pill-gold">${partyObj.gold ?? 0}G</span>
+              ${needsCareCount > 0 ? `<span class="town-squad-pill pill-warn">${needsCareCount} Need Care</span>` : ''}
+            </div>
+            <span class="town-hero-meta">${isCyber ? 'Select an agent to inspect loadout' : 'Select a hero to inspect sheet'}</span>
+          </div>
+          <div class="town-squad-members">
+            ${partyObj.members
+              .map((member: any) => {
+                const maxHP = Math.max(1, member.maxHP || 1);
+                const curHP = Math.max(0, member.currentHP ?? 0);
+                const pct = Math.min(100, Math.round((curHP / maxHP) * 100));
+                const hpClass = pct <= 25 ? 'hp-crit' : pct <= 60 ? 'hp-warn' : '';
+                const st = String(member.status || 'ok').toUpperCase();
+                const classLabel = TextManager.getText(
+                  `class_${String(member.class || 'fighter').toLowerCase()}`,
+                  member.class || 'Fighter'
+                );
+                return `
+                  <button type="button" class="town-hero-chip" data-character-id="${member.id}">
+                    <div class="town-hero-chip-top">
+                      <div class="town-hero-identity">
+                        <span class="town-hero-glyph">${this.getClassIcon(member.class)}</span>
+                        <span class="town-hero-name">${member.name}</span>
+                      </div>
+                      <span class="town-hero-meta">Lv.${member.level || 1}</span>
+                    </div>
+                    <div class="town-hero-meta">${classLabel}${st !== 'OK' ? ` · ${st}` : ''}</div>
+                    <div class="town-hero-hp-row">
+                      <div class="town-hero-hp-track">
+                        <div class="town-hero-hp-fill ${hpClass}" style="width: ${pct}%"></div>
+                      </div>
+                      <span class="town-hero-hp-num">${curHP}/${maxHP}</span>
+                    </div>
+                  </button>
+                `;
+              })
+              .join('')}
+          </div>
+        </div>
+      `
+      : `
+        <div class="town-squad-strip">
+          <div class="town-empty-squad">
+            <div class="town-empty-copy">
+              <strong>${isCyber ? 'No Active Strike Team Loaded' : 'No Active Party in Town'}</strong>
+              <p>${
+                hasCamps
+                  ? isCyber
+                    ? `${campingCount > 0 ? `${campingCount} camped team(s) waiting in the network.` : 'Saved strike teams available.'} Resume an expedition or assemble a fresh squad.`
+                    : `${campingCount > 0 ? `${campingCount} camped party waiting in the dungeon.` : 'Saved parties available.'} Resume an expedition or recruit a new company.`
+                  : isCyber
+                    ? 'Assemble a quick 4-agent squad or initialize custom agents in AgentOps.'
+                    : 'Recruit a quick 4-hero party or create custom adventurers at the Training Grounds.'
+              }</p>
+            </div>
+            <div class="town-empty-actions">
+              ${
+                hasCamps
+                  ? `<button id="town-quick-resume-btn" class="btn-primary" type="button">${isCyber ? 'Resume Camped Team' : 'Resume Camped Party'}</button>`
+                  : ''
+              }
+              <button id="town-quick-recruit-btn" class="${hasCamps ? 'btn-secondary' : 'btn-primary'}" type="button">
+                ${isCyber ? 'Quick Assemble 4-Agent Squad' : 'Quick Recruit 4-Hero Party'}
+              </button>
+              <button id="town-create-hero-btn" class="btn-secondary" type="button">
+                ${isCyber ? 'Initialize Custom Agent' : 'Create Custom Hero'}
+              </button>
+            </div>
+          </div>
+        </div>
+      `;
 
     const townContent = `
       <div class="town-menu">
@@ -792,6 +902,8 @@ export class UI {
             </button>
           </div>
         </div>
+
+        ${squadStripHTML}
 
         <div class="town-grid-container">
           <!-- Primary Hero Action: Enter Dungeon -->
@@ -837,30 +949,36 @@ export class UI {
             <div class="town-card-cta">${hasActiveParty ? 'Open Market →' : 'Party Required'}</div>
           </div>
 
+          <!-- Temple / Restoration Center -->
+          <div class="town-card ${hasActiveParty ? '' : 'disabled'}" id="temple-btn">
+            <div class="town-card-top">
+              <div class="town-card-glyph">✚</div>
+              <span class="town-card-tag">${
+                !hasActiveParty
+                  ? 'Party Required'
+                  : needsCareCount > 0
+                    ? `${needsCareCount} Need Care`
+                    : 'Rest & Recovery'
+              }</span>
+            </div>
+            <div class="town-card-body">
+              <h3 data-text-key="restoration_center">${TextManager.getText('restoration_center', 'Temple')}</h3>
+              <p data-text-key="restoration_center_flavor">${TextManager.getText('restoration_center_flavor', 'Rest to recover HP/SP, cure ailments, and restore fallen heroes.')}</p>
+            </div>
+            <div class="town-card-cta">${hasActiveParty ? (isCyber ? 'Enter Restoration Center →' : 'Enter Sanctuary →') : 'Party Required'}</div>
+          </div>
+
           <!-- Strike Team Manifest -->
           <div class="town-card ${hasCamps ? '' : 'disabled'}" id="strike-team-management-btn">
             <div class="town-card-top">
               <div class="town-card-glyph">⚑</div>
-              <span class="town-card-tag">Saved Expeditions</span>
+              <span class="town-card-tag">${campingCount > 0 ? `${campingCount} Camped` : 'Saved Expeditions'}</span>
             </div>
             <div class="town-card-body">
               <h3 data-text-key="party_management">${TextManager.getText('party_management', 'Party Management')}</h3>
               <p data-text-key="party_management_flavor">${TextManager.getText('party_management_flavor', 'Resume camped expeditions or review fallen heroes.')}</p>
             </div>
             <div class="town-card-cta">${hasCamps ? 'Open Manifest →' : 'No Saved Camps'}</div>
-          </div>
-
-          <!-- Temple -->
-          <div class="town-card disabled" id="temple-btn">
-            <div class="town-card-top">
-              <div class="town-card-glyph">✚</div>
-              <span class="town-card-tag">Coming Soon</span>
-            </div>
-            <div class="town-card-body">
-              <h3 data-text-key="restoration_center">${TextManager.getText('restoration_center', 'Temple')}</h3>
-              <p data-text-key="restoration_center_flavor">${TextManager.getText('restoration_center_flavor', 'Heal grievous wounds and restore fallen adventurers.')}</p>
-            </div>
-            <div class="town-card-cta">Sanctuary Sealed</div>
           </div>
         </div>
 
@@ -878,6 +996,9 @@ export class UI {
         </div>
       </div>
     `;
+
+    // Guard against concurrent async showTown() calls leaving duplicate modals
+    this.hideTown();
 
     this.townModal = new Modal({
       className: 'modal town-modal',
@@ -903,8 +1024,52 @@ export class UI {
     const trainingBtn = viewport.querySelector('#training-grounds-btn');
     const dungeonBtn = viewport.querySelector('#dungeon-entrance-btn');
     const tradingPostBtn = viewport.querySelector('#trading-post-btn');
+    const templeBtn = viewport.querySelector('#temple-btn');
     const modeToggleBtn = viewport.querySelector('#terminology-mode-toggle');
     const titleBtn = viewport.querySelector('#town-return-title-btn');
+    const quickRecruitBtn = viewport.querySelector('#town-quick-recruit-btn');
+    const quickResumeBtn = viewport.querySelector('#town-quick-resume-btn');
+    const createHeroBtn = viewport.querySelector('#town-create-hero-btn');
+
+    // Interactive active hero chips open Character Detail sheet directly
+    viewport.querySelectorAll('.town-hero-chip').forEach((chip: Element) => {
+      chip.addEventListener('click', () => {
+        if (this.engine?.audioManager) {
+          this.engine.audioManager.playSoundEffect('buttonClick');
+        }
+        const charId = (chip as HTMLElement).dataset.characterId;
+        if (charId) {
+          this.showCharacterDetails(charId);
+        }
+      });
+    });
+
+    if (quickRecruitBtn) {
+      quickRecruitBtn.addEventListener('click', async () => {
+        if (this.engine?.audioManager) {
+          this.engine.audioManager.playSoundEffect('buttonClick');
+        }
+        await this.engine?.createQuickSquadInTown?.();
+      });
+    }
+
+    if (quickResumeBtn) {
+      quickResumeBtn.addEventListener('click', () => {
+        if (this.engine?.audioManager) {
+          this.engine.audioManager.playSoundEffect('strikeTeamClick');
+        }
+        this.showStrikeTeamManagement();
+      });
+    }
+
+    if (createHeroBtn) {
+      createHeroBtn.addEventListener('click', () => {
+        if (this.engine?.audioManager) {
+          this.engine.audioManager.playSoundEffect('buttonClick');
+        }
+        this.engine?.gameState?.setState('character-creation');
+      });
+    }
 
     if (titleBtn) {
       titleBtn.addEventListener('click', () => {
@@ -940,6 +1105,15 @@ export class UI {
       });
     }
 
+    if (templeBtn && !templeBtn.classList.contains('disabled')) {
+      templeBtn.addEventListener('click', () => {
+        if (this.engine?.audioManager) {
+          this.engine.audioManager.playSoundEffect('templeClick');
+        }
+        this.eventSystem.emit('town-location-selected', 'temple');
+      });
+    }
+
     const strikeTeamBtn = viewport.querySelector('#strike-team-management-btn');
     if (strikeTeamBtn && !strikeTeamBtn.classList.contains('disabled')) {
       strikeTeamBtn.addEventListener('click', () => {
@@ -956,6 +1130,278 @@ export class UI {
         // Refresh Town Hub copy smoothly
         this.showTown(this.engine?.party ?? null);
       });
+    }
+  }
+
+  /**
+   * Show Temple / Restoration Center modal (Inn Rest, Sanctuary Purification, Healing & Resurrection)
+   */
+  showTemple(party: any = null, feedback: { text: string; isError?: boolean } | null = null) {
+    const activeParty = party || this.engine?.party;
+    if (!activeParty || !Array.isArray(activeParty.members) || activeParty.members.length === 0) {
+      this.addMessage('An active party is required to use the sanctuary.', 'warning');
+      return;
+    }
+
+    this.hideTemple();
+
+    const isCyber = TextManager.isCyberMode();
+    const innCost = restSystem.getRestCost(activeParty, 'inn');
+    const templeRestCost = restSystem.getRestCost(activeParty, 'temple');
+    const canAffordInn = restSystem.canAffordRest(activeParty, 'inn');
+    const canAffordTempleRest = restSystem.canAffordRest(activeParty, 'temple');
+    const partyGold = activeParty.gold ?? 0;
+
+    const needsRest = activeParty.members.some((m: any) => {
+      const st = String(m.status || 'ok').toLowerCase();
+      return (
+        m.isAlive &&
+        (st !== 'ok' ||
+          (m.currentHP ?? 0) < (m.maxHP ?? 1) ||
+          (m.currentSP ?? 0) < (m.spellPoints ?? 0))
+      );
+    });
+
+    const memberRowsHTML = activeParty.members
+      .map((member: any) => {
+        const st = deathSystem.normalizeStatus(member);
+        const maxHP = Math.max(1, member.maxHP || 1);
+        const curHP = Math.max(0, member.currentHP ?? 0);
+        const isWounded = curHP < maxHP || st !== 'ok';
+        const classLabel = TextManager.getText(
+          `class_${String(member.class || 'fighter').toLowerCase()}`,
+          member.class || 'Fighter'
+        );
+
+        let actionHTML = `<span class="status-badge status-ok">${isCyber ? 'Optimal' : 'Healthy'}</span>`;
+
+        if (st === 'dead' || st === 'ashes' || st === 'lost') {
+          const serviceKey =
+            st === 'dead' ? 'resurrection' : st === 'ashes' ? 'restoration' : 'miracle';
+          const cost = deathSystem.calculateRevivalCost(member, serviceKey);
+          const odds = deathSystem.calculateResurrectionChance(member, serviceKey);
+          const canAfford = partyGold >= cost;
+          const label =
+            serviceKey === 'resurrection'
+              ? isCyber
+                ? 'Reboot Core'
+                : 'Resurrect'
+              : serviceKey === 'restoration'
+                ? isCyber
+                  ? 'Reconstruct'
+                  : 'Restore'
+                : isCyber
+                  ? 'Deep Recovery'
+                  : 'Miracle';
+          actionHTML = `
+            <span class="status-badge status-${st}">${st.toUpperCase()}</span>
+            <button
+              type="button"
+              class="btn-primary temple-service-btn"
+              data-member-id="${member.id}"
+              data-service="${serviceKey}"
+              ${canAfford ? '' : 'disabled'}
+            >
+              ${label} (${cost}G · ${odds}%)
+            </button>
+          `;
+        } else if (isWounded) {
+          const healCost = deathSystem.calculateRevivalCost(member, 'healing');
+          const canAfford = partyGold >= healCost;
+          actionHTML = `
+            <span class="status-badge status-${st === 'ok' ? 'unconscious' : st}">${st === 'ok' ? 'WOUNDED' : st.toUpperCase()}</span>
+            <button
+              type="button"
+              class="btn-primary temple-service-btn"
+              data-member-id="${member.id}"
+              data-service="healing"
+              ${canAfford ? '' : 'disabled'}
+            >
+              ${isCyber ? 'Repair & Purge' : 'Heal & Cure'} (${healCost}G)
+            </button>
+          `;
+        }
+
+        return `
+          <div class="temple-hero-row">
+            <div class="temple-hero-info">
+              <div class="temple-hero-icon">${this.getClassIcon(member.class)}</div>
+              <div class="temple-hero-meta">
+                <span class="temple-hero-name">${member.name}</span>
+                <span class="temple-hero-stats">Lv.${member.level || 1} ${classLabel} · HP ${curHP}/${maxHP}</span>
+              </div>
+            </div>
+            <div class="temple-hero-actions">
+              ${actionHTML}
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+
+    const content = `
+      <div class="temple-shell">
+        <div class="temple-banner">
+          <div>
+            <strong>${activeParty.name || 'Active Squad'}</strong>
+            <div class="town-hero-meta">${
+              isCyber
+                ? 'Full-squad recharge, status purge, and core reconstruction protocols.'
+                : 'Full-party rest, wound mending, and divine resurrection rites.'
+            }</div>
+          </div>
+          <div class="temple-gold">${partyGold}G</div>
+        </div>
+
+        ${
+          feedback
+            ? `<div class="temple-feedback ${feedback.isError ? 'is-error' : ''}">${feedback.text}</div>`
+            : ''
+        }
+
+        <div class="temple-rest-grid">
+          <div class="temple-rest-card">
+            <div>
+              <h4>${isCyber ? 'Bunk Recharge (Standard)' : 'Inn Quarters (Standard Rest)'}</h4>
+              <p>${
+                isCyber
+                  ? 'Restore 100% Integrity and Energy for all operational agents. Low credit cost.'
+                  : 'Restore 100% HP and Spell Points for all living heroes in warm quarters.'
+              }</p>
+            </div>
+            <button
+              type="button"
+              id="temple-inn-rest-btn"
+              class="btn-primary"
+              ${canAffordInn && needsRest ? '' : 'disabled'}
+            >
+              ${needsRest ? `${isCyber ? 'Recharge Squad' : 'Rest at Inn'} (${innCost}G)` : 'Squad Fully Rested'}
+            </button>
+          </div>
+
+          <div class="temple-rest-card">
+            <div>
+              <h4>${isCyber ? 'Sanctuary Diagnostics (Zero Wear)' : 'Sanctuary Blessing (Zero Aging)'}</h4>
+              <p>${
+                isCyber
+                  ? 'Full squad restoration with zero chassis degradation and complete system stabilization.'
+                  : 'Sacred temple rest restoring full HP and Spell Points with zero aging.'
+              }</p>
+            </div>
+            <button
+              type="button"
+              id="temple-sacred-rest-btn"
+              class="btn-secondary"
+              ${canAffordTempleRest && needsRest ? '' : 'disabled'}
+            >
+              ${needsRest ? `${isCyber ? 'Run Diagnostics' : 'Sanctuary Rest'} (${templeRestCost}G)` : 'Squad Fully Rested'}
+            </button>
+          </div>
+        </div>
+
+        <div class="temple-roster">
+          <h3>${isCyber ? 'Individual Agent Restoration' : 'Individual Healing & Resurrection'}</h3>
+          ${memberRowsHTML}
+        </div>
+
+        <div class="temple-footer">
+          <button type="button" id="close-temple-btn" class="btn-secondary">
+            ${isCyber ? 'Return to Hub' : 'Return to Town'}
+          </button>
+        </div>
+      </div>
+    `;
+
+    this.templeModal = new Modal({
+      title: TextManager.getText('restoration_center', isCyber ? 'Restoration Center' : 'Temple'),
+      className: 'modal temple-modal',
+      closeOnEscape: true,
+      closeOnBackdrop: true,
+    });
+
+    this.templeModal.setOnClose(() => {
+      this.templeModal = null;
+      if (this.engine?.gameState?.currentState === 'town') {
+        this.showTown(this.engine.party);
+      }
+    });
+
+    this.templeModal.create(content);
+    this.templeModal.show();
+
+    const body = this.templeModal.getBody();
+    const persistPartyAndRefresh = async (msg: string, isError = false) => {
+      for (const member of activeParty.members) {
+        await Storage.saveCharacter(member);
+      }
+      await activeParty.save();
+      this.updatePartyDisplay(activeParty);
+      this.addMessage(msg, isError ? 'error' : 'success');
+      this.showTemple(activeParty, { text: msg, isError });
+    };
+
+    body.querySelector('#temple-inn-rest-btn')?.addEventListener('click', async () => {
+      if (this.engine?.audioManager) {
+        this.engine.audioManager.playSoundEffect('templeClick');
+      }
+      const res = await restSystem.restParty(activeParty, 'inn');
+      await persistPartyAndRefresh(res.message, !res.success);
+    });
+
+    body.querySelector('#temple-sacred-rest-btn')?.addEventListener('click', async () => {
+      if (this.engine?.audioManager) {
+        this.engine.audioManager.playSoundEffect('templeClick');
+      }
+      const res = await restSystem.restParty(activeParty, 'temple');
+      await persistPartyAndRefresh(res.message, !res.success);
+    });
+
+    body.querySelectorAll('.temple-service-btn').forEach((btn: Element) => {
+      btn.addEventListener('click', async () => {
+        if (this.engine?.audioManager) {
+          this.engine.audioManager.playSoundEffect('templeClick');
+        }
+        const memberId = (btn as HTMLElement).dataset.memberId;
+        const serviceKey = (btn as HTMLElement).dataset.service || 'healing';
+        const target = activeParty.members.find((m: any) => m.id === memberId);
+        if (!target) return;
+
+        const expectedCost = deathSystem.calculateRevivalCost(target, serviceKey);
+        if ((activeParty.gold ?? 0) < expectedCost) {
+          this.showTemple(activeParty, {
+            text: `Not enough gold (need ${expectedCost}G, have ${activeParty.gold ?? 0}G).`,
+            isError: true,
+          });
+          return;
+        }
+
+        const result =
+          serviceKey === 'healing'
+            ? deathSystem.healCharacter(target)
+            : deathSystem.attemptResurrection(target, serviceKey);
+
+        const charged = result.cost ?? expectedCost;
+        activeParty.gold = Math.max(0, (activeParty.gold ?? 0) - charged);
+        await persistPartyAndRefresh(`${result.message} (-${charged}G)`, !result.success);
+      });
+    });
+
+    body.querySelector('#close-temple-btn')?.addEventListener('click', () => {
+      this.hideTemple();
+      if (this.engine?.gameState?.currentState === 'town') {
+        this.showTown(this.engine.party);
+      }
+    });
+  }
+
+  /**
+   * Hide Temple / Restoration Center modal
+   */
+  hideTemple() {
+    if (this.templeModal) {
+      const m = this.templeModal;
+      this.templeModal = null;
+      m.hide();
     }
   }
 
@@ -1075,10 +1521,41 @@ export class UI {
     console.log('Opening Strike Team Management...');
 
     try {
-      // Get all parties from storage
-      const allParties = await Storage.loadAllParties();
-      const campingParties = await Storage.getCampingParties();
+      // Get all parties and camp metadata from storage
+      const [allParties, campingPartiesRaw, allCamps] = await Promise.all([
+        Storage.loadAllParties(),
+        Storage.getCampingParties(),
+        Storage.getAllCamps(),
+      ]);
       const activePartyId = Storage.getActivePartyId();
+
+      // Enrich camping parties with their real dungeon floor & location from CAMP_STORE
+      const campById = new Map<string, any>();
+      if (Array.isArray(allCamps)) {
+        for (const camp of allCamps as any[]) {
+          const cid = camp?.campId || camp?.id;
+          if (cid) {
+            campById.set(cid, camp);
+          }
+        }
+      }
+
+      const campingParties = (campingPartiesRaw || []).map((party: any) => {
+        const camp = party.campId ? campById.get(party.campId) : null;
+        if (!camp) return party;
+        return {
+          ...party,
+          dungeonLevel: camp.location?.currentFloor ?? party.dungeonLevel ?? 1,
+          dungeonName:
+            camp.location?.dungeonName ||
+            party.dungeonName ||
+            (TextManager ? TextManager.getText('dungeon', 'Corrupted Network') : 'Dungeon'),
+          campCoords:
+            camp.location?.playerX !== undefined
+              ? `(${camp.location.playerX}, ${camp.location.playerY})`
+              : null,
+        };
+      });
 
       console.log('Loaded parties:', { allParties, campingParties, activePartyId });
 
@@ -1090,9 +1567,7 @@ export class UI {
       );
 
       // Hide existing modal if present
-      if (this.strikeTeamModal) {
-        this.strikeTeamModal.hide();
-      }
+      this.hideStrikeTeamManagement();
 
       // Create modal with roster styling
       this.strikeTeamModal = new Modal({
@@ -1133,6 +1608,17 @@ export class UI {
   }
 
   /**
+   * Hide Strike Team Management modal
+   */
+  hideStrikeTeamManagement() {
+    if (this.strikeTeamModal) {
+      const m = this.strikeTeamModal;
+      this.strikeTeamModal = null;
+      m.hide();
+    }
+  }
+
+  /**
    * Build content for Strike Team Management
    */
   buildStrikeTeamManagementContent(
@@ -1140,8 +1626,18 @@ export class UI {
     campingParties: any[],
     activePartyId: string | null
   ) {
-    // Filter parties into sections (excluding active party)
-    const inactiveParties = allParties.filter((p: any) => p.id !== activePartyId);
+    // Filter parties into sections (excluding active party & empty temporary stubs)
+    const inactiveParties = allParties.filter((p: any) => {
+      if (p.id === activePartyId) return false;
+      const memberCount =
+        p.memberCount ??
+        (Array.isArray(p.memberIds) ? p.memberIds.length : 0) ??
+        (Array.isArray(p.members) ? p.members.length : 0);
+      if (memberCount === 0 && (p.name === 'Temporary Party' || p.name === 'Unnamed Party')) {
+        return false;
+      }
+      return true;
+    });
     const inTownParties = inactiveParties.filter((p: any) => !p.campId && !p.isLost);
     const lostParties = allParties.filter((p: any) => p.isLost);
 
@@ -1156,8 +1652,7 @@ export class UI {
     return `
             <div class="strike-team-management">
                 <div class="manifest-header">
-                    <h1 class="manifest-title" data-text-key="manifest_title">Strike Team Manifest</h1>
-                    <p class="manifest-subtitle" data-text-key="manifest_subtitle">Manage your disconnected Strike Teams and lost Agents</p>
+                    <p class="manifest-subtitle" data-text-key="manifest_subtitle">Resume camped expeditions, switch standby squads, or review fallen teams.</p>
                 </div>
                 
                 <div class="teams-section">
@@ -1248,8 +1743,9 @@ export class UI {
       const dungeonName =
         party.dungeonName ||
         (TextManager ? TextManager.getText('dungeon', 'Corrupted Network') : 'Dungeon');
-      const levelLabel = TextManager ? TextManager.getText('level', 'Level') : 'Level';
-      locationDisplay = `${dungeonName} - ${levelLabel} ${party.dungeonLevel || 1}`;
+      const levelLabel = TextManager ? TextManager.getText('level', 'Floor') : 'Floor';
+      const coords = party.campCoords ? ` ${party.campCoords}` : '';
+      locationDisplay = `${dungeonName} — ${levelLabel} ${party.dungeonLevel || 1}${coords}`;
     } else if (!isCamping && !isLost) {
       locationDisplay = TextManager ? TextManager.getText('town', 'Terminal Hub') : 'Town';
     } else if (isLost) {
@@ -1264,6 +1760,17 @@ export class UI {
       }
     }
 
+    // Compute safe member counts and created date even on raw IndexedDB records
+    const totalMembers =
+      party.memberCount ??
+      (Array.isArray(party.memberIds) ? party.memberIds.length : undefined) ??
+      (Array.isArray(party.members) ? party.members.length : 0);
+    const aliveMembers = party.aliveCount ?? totalMembers;
+    const createdTimestamp = party.dateCreated || party.lastModified;
+    const createdLabel = createdTimestamp
+      ? new Date(createdTimestamp).toLocaleDateString()
+      : 'Recent';
+
     return `
             <div class="party-card ${statusClass}" data-party-id="${party.id}">
                 <div class="party-header">
@@ -1272,9 +1779,9 @@ export class UI {
                     <span class="party-status ${statusClass}">${status}</span>
                 </div>
                 <div class="party-info">
-                    <p><strong data-text-key="members">Members:</strong> ${party.aliveCount}/${party.memberCount}</p>
-                    <p><strong>Gold:</strong> ${party.gold || 0}</p>
-                    <p><strong>Created:</strong> ${new Date(party.dateCreated).toLocaleDateString()}</p>
+                    <p><strong data-text-key="members">Members:</strong> ${aliveMembers}/${totalMembers}</p>
+                    <p><strong>Gold:</strong> ${party.gold || 0}G</p>
+                    <p><strong>Created:</strong> ${createdLabel}</p>
                     ${
                       locationDisplay
                         ? `
@@ -1287,8 +1794,8 @@ export class UI {
                     }
                 </div>
                 <div class="party-actions">
-                    ${!isActive && !isLost ? `<button class="action-btn small resume-party-btn" data-party-id="${party.id}">Resume</button>` : ''}
-                    ${!isActive ? `<button class="action-btn small delete-party-btn" data-party-id="${party.id}">Delete</button>` : ''}
+                    ${!isActive && !isLost ? `<button type="button" class="action-btn small resume-party-btn" data-party-id="${party.id}">Resume</button>` : ''}
+                    ${!isActive ? `<button type="button" class="action-btn small delete-party-btn" data-party-id="${party.id}">Delete</button>` : ''}
                 </div>
             </div>
         `;
@@ -1307,10 +1814,7 @@ export class UI {
         if (this.engine?.audioManager) {
           this.engine.audioManager.playSoundEffect('buttonClick');
         }
-        if (this.strikeTeamModal) {
-          this.strikeTeamModal.hide();
-          this.strikeTeamModal = null;
-        }
+        this.hideStrikeTeamManagement();
       });
     }
 
@@ -1344,25 +1848,22 @@ export class UI {
     try {
       if (this.engine?.resumeCampedParty) {
         console.log('Calling engine.resumeCampedParty...');
-        await this.engine.resumeCampedParty(partyId);
-        console.log('Party resumed, hiding modals...');
-
-        // Hide Strike Team Management modal
-        if (this.strikeTeamModal) {
-          this.strikeTeamModal.hide();
-          this.strikeTeamModal = null;
+        const resumed = await this.engine.resumeCampedParty(partyId);
+        if (!resumed) {
+          console.warn('resumeCampedParty returned false — keeping modal open');
+          return;
         }
 
-        // Only hide town if the game state is not 'town' (i.e., party went to dungeon)
+        // Hide Strike Team Management modal
+        this.hideStrikeTeamManagement();
+
+        // Hide town if party resumed into dungeon; refresh town if staying in town
         if (this.engine.gameState.currentState !== 'town') {
           this.hideTown();
           console.log('Party went to dungeon, hiding town...');
         } else {
-          console.log('Party staying in town, keeping town visible...');
+          await this.showTown(this.engine.party);
         }
-
-        console.log('Modals hidden, showing success message...');
-        this.addMessage('Party resumed successfully!', 'success');
       } else {
         console.error('Engine or resumeCampedParty not available:', {
           engine: !!this.engine,
@@ -1571,7 +2072,7 @@ export class UI {
       // 1. Delete associated camp if it exists
       if (party.campId) {
         console.log(`Deleting camp: ${party.campId}`);
-        await Storage.deleteCamp(party.campId);
+        await Storage.deleteCampFromDB(party.campId);
       }
 
       // 2. Handle party members based on party location
@@ -1639,7 +2140,7 @@ export class UI {
       // 4. Update game state and active party
       const activePartyId = Storage.getActivePartyId();
       if (activePartyId === partyId) {
-        (Storage as any).setActivePartyId(null);
+        Storage.setActiveParty(null);
       }
 
       // Always ensure we're in a proper state after party deletion
@@ -1773,9 +2274,15 @@ export class UI {
    */
   hideTown() {
     if (this.townModal) {
-      this.townModal.hide();
+      const m = this.townModal;
       this.townModal = null;
+      if (typeof m.destroy === 'function') {
+        m.destroy();
+      } else {
+        m.hide();
+      }
     }
+    document.querySelectorAll('.town-modal').forEach((el) => el.remove());
   }
 
   /**
@@ -1789,7 +2296,45 @@ export class UI {
 
     // Get party info from the engine
     const party = this.engine?.party ?? null;
-    const hasActiveParty = party && party.size > 0;
+    const hasActiveParty = Boolean(party && party.size > 0);
+    const isCyber = TextManager.isCyberMode();
+
+    const memberPreviewHTML = hasActiveParty
+      ? `
+        <div class="town-squad-members">
+          ${party.members
+            .map((member: any) => {
+              const maxHP = Math.max(1, member.maxHP || 1);
+              const curHP = Math.max(0, member.currentHP ?? 0);
+              const pct = Math.min(100, Math.round((curHP / maxHP) * 100));
+              const hpClass = pct <= 25 ? 'hp-crit' : pct <= 60 ? 'hp-warn' : '';
+              const classLabel = TextManager.getText(
+                `class_${String(member.class || 'fighter').toLowerCase()}`,
+                member.class || 'Fighter'
+              );
+              return `
+                <button type="button" class="town-hero-chip training-hero-chip" data-character-id="${member.id}">
+                  <div class="town-hero-chip-top">
+                    <div class="town-hero-identity">
+                      <span class="town-hero-glyph">${this.getClassIcon(member.class)}</span>
+                      <span class="town-hero-name">${member.name}</span>
+                    </div>
+                    <span class="town-hero-meta">Lv.${member.level || 1}</span>
+                  </div>
+                  <div class="town-hero-meta">${classLabel}</div>
+                  <div class="town-hero-hp-row">
+                    <div class="town-hero-hp-track">
+                      <div class="town-hero-hp-fill ${hpClass}" style="width: ${pct}%"></div>
+                    </div>
+                    <span class="town-hero-hp-num">${curHP}/${maxHP}</span>
+                  </div>
+                </button>
+              `;
+            })
+            .join('')}
+        </div>
+      `
+      : '';
 
     // Create modal content
     const trainingContent = `
@@ -1801,7 +2346,7 @@ export class UI {
                 
                 <div class="training-content">
                     <div class="training-actions">
-                        <button id="create-character-btn" class="action-btn primary large">
+                        <button type="button" id="create-character-btn" class="action-btn primary large">
                             <div class="btn-icon">⚔️</div>
                             <div class="btn-text">
                                 <span class="btn-title" data-text-key="create_new_character">Create New Character</span>
@@ -1809,14 +2354,13 @@ export class UI {
                             </div>
                         </button>
                         
-                        <button id="view-roster-btn" class="action-btn secondary large">
+                        <button type="button" id="view-roster-btn" class="action-btn secondary large">
                             <div class="btn-icon">📋</div>
                             <div class="btn-text">
                                 <span class="btn-title" data-text-key="view_roster">View Roster</span>
                                 <span class="btn-desc" data-text-key="browse_characters">Browse all characters</span>
                             </div>
                         </button>
-                        
                     </div>
                     
                     <div class="party-status-section">
@@ -1826,18 +2370,19 @@ export class UI {
                               hasActiveParty
                                 ? `
                                 <p class="status-ready">✅ <span data-text-key="strike_team_ready">Your party is ready for adventure!</span></p>
-                                <button id="strike-team-status-btn" class="action-btn compact enabled">
+                                <button type="button" id="strike-team-status-btn" class="action-btn compact enabled">
                                     <span data-text-key="view_party_stats">View Party Stats</span>
                                 </button>
                             `
-                                : '<p class="status-empty">⚠️ <span data-text-key="strike_team_required">Create at least one character to enter the dungeon.</span></p>'
+                                : `<p class="status-empty">⚠️ <span data-text-key="strike_team_required">${isCyber ? 'Initialize at least one agent to enter the network.' : 'Create at least one character to enter the dungeon.'}</span></p>`
                             }
                         </div>
+                        ${memberPreviewHTML}
                     </div>
                 </div>
                 
                 <div class="training-footer">
-                    <button id="back-to-town-btn" class="action-btn secondary">
+                    <button type="button" id="back-to-town-btn" class="action-btn secondary">
                         <span>← <span data-text-key="back_to_town">Back to Town</span></span>
                     </button>
                 </div>
@@ -1876,6 +2421,18 @@ export class UI {
     const viewRosterBtn = container.querySelector('#view-roster-btn');
     const strikeTeamStatusBtn = container.querySelector('#strike-team-status-btn');
 
+    container.querySelectorAll('.training-hero-chip').forEach((chip: Element) => {
+      chip.addEventListener('click', () => {
+        if (this.engine?.audioManager) {
+          this.engine.audioManager.playSoundEffect('buttonClick');
+        }
+        const charId = (chip as HTMLElement).dataset.characterId;
+        if (charId) {
+          this.showCharacterDetails(charId);
+        }
+      });
+    });
+
     if (createBtn) {
       createBtn.addEventListener('click', () => {
         if (this.engine?.audioManager) {
@@ -1906,11 +2463,9 @@ export class UI {
     if (strikeTeamStatusBtn && !(strikeTeamStatusBtn as HTMLButtonElement).disabled) {
       strikeTeamStatusBtn.addEventListener('click', () => {
         if (this.engine?.audioManager) {
-          this.engine.audioManager.playSoundEffect('dungeonClick');
+          this.engine.audioManager.playSoundEffect('characterRosterClick');
         }
-        // Hide AgentOps modal and show dungeon entrance directly
-        this.hideTrainingGrounds();
-        this.showDungeonEntranceConfirmation(true); // true indicates came from AgentOps
+        this.showCharacterRoster();
       });
     }
   }
@@ -2142,8 +2697,9 @@ export class UI {
         return;
       }
 
-      // Load character data
-      const character = await Storage.loadCharacter(characterId);
+      // Prefer live in-memory party character when present (has up-to-date HP/equipment)
+      const liveMember = this.engine?.party?.members?.find((m: any) => m.id === characterId);
+      const character = liveMember || (await Storage.loadCharacter(characterId));
       if (!character) {
         this.addMessage('Character not found', 'error');
         return;
@@ -2153,6 +2709,9 @@ export class UI {
 
       // Create character sheet content
       const detailContent = await this.createCharacterDetailContent(character);
+
+      // Hide existing detail modal if already open
+      this.hideCharacterDetails();
 
       // Create and show character detail modal
       this.characterDetailModal = new Modal({
@@ -2168,6 +2727,8 @@ export class UI {
       this.characterDetailModal.create(detailContent);
       this.characterDetailModal.show();
 
+      this.applyGlobalTextManager();
+
       // Add event listeners for character detail modal
       this.setupCharacterDetailEventListeners();
     } catch (error: any) {
@@ -2181,8 +2742,9 @@ export class UI {
    */
   hideCharacterDetails() {
     if (this.characterDetailModal) {
-      this.characterDetailModal.hide();
+      const m = this.characterDetailModal;
       this.characterDetailModal = null;
+      m.hide();
     }
   }
 
@@ -2203,8 +2765,9 @@ export class UI {
             : 'critical';
 
     // Get status and location
-    const status = character.status || 'Alive';
-    const statusClass = status.toLowerCase().replace(/\s+/g, '-');
+    const rawStatus = character.status || 'OK';
+    const status = String(rawStatus).toUpperCase();
+    const statusClass = String(rawStatus).toLowerCase().replace(/\s+/g, '-');
     const location = this.getCharacterLocation(character);
     const classIcon = this.getClassIcon(character.class);
 
@@ -2223,11 +2786,12 @@ export class UI {
       { name: 'Luck', value: attrs.luck || character.luck || 0, abbr: 'LUC' },
     ];
 
-    // Format equipment (simplified for now)
-    const equipment = this.formatCharacterEquipment(character);
+    // Format equipment (resolve any catalog or legacy string IDs cleanly)
+    const equipment = await this.formatCharacterEquipment(character);
 
     // Format spells (simplified for now)
     const spells = this.formatCharacterSpells(character);
+    const closeLabel = this.rosterModal ? '← Back to Roster' : 'Close Sheet';
 
     return `
             <div class="character-detail-interface">
@@ -2263,7 +2827,7 @@ export class UI {
                     </div>
                     
                     <div class="character-detail-section">
-                        <h3>Health & Experience</h3>
+                        <h3>Health &amp; Experience</h3>
                         <div class="health-exp-grid">
                             <div class="health-section">
                                 <div class="health-label">Hit Points</div>
@@ -2313,8 +2877,8 @@ export class UI {
                 </div>
                 
                 <div class="character-detail-footer">
-                    <button id="close-character-detail-btn" class="action-btn secondary">
-                        <span>← Back to Roster</span>
+                    <button type="button" id="close-character-detail-btn" class="action-btn secondary">
+                        <span>${closeLabel}</span>
                     </button>
                 </div>
             </div>
@@ -2322,9 +2886,9 @@ export class UI {
   }
 
   /**
-   * Format character equipment for display
+   * Format character equipment for display (resolves object or string IDs cleanly)
    */
-  formatCharacterEquipment(character: any) {
+  async formatCharacterEquipment(character: any) {
     const equipment = character.equipment || {};
     const slots = [
       {
@@ -2333,6 +2897,8 @@ export class UI {
         cyberName: 'Attack Algorithm',
         icon: '⚔️',
         cyberIcon: '🔸',
+        legacyFallback: 'Standard Weapon',
+        cyberFallback: 'Standard Attack Routine',
       },
       {
         key: 'armor',
@@ -2340,6 +2906,8 @@ export class UI {
         cyberName: 'Defense Protocol',
         icon: '🛡️',
         cyberIcon: '🔷',
+        legacyFallback: 'Standard Armor',
+        cyberFallback: 'Standard Defense Protocol',
       },
       {
         key: 'shield',
@@ -2347,6 +2915,8 @@ export class UI {
         cyberName: 'Firewall Module',
         icon: '🔰',
         cyberIcon: '🔶',
+        legacyFallback: 'Standard Shield',
+        cyberFallback: 'Basic Firewall',
       },
       {
         key: 'accessory',
@@ -2354,39 +2924,74 @@ export class UI {
         cyberName: 'Enhancement Chip',
         icon: '💍',
         cyberIcon: '🔹',
+        legacyFallback: 'Equipped Relic',
+        cyberFallback: 'Enhancement Module',
       },
     ];
 
-    return slots
-      .map((slot) => {
-        const item = equipment[slot.key];
-        const isCyberMode = typeof TextManager !== 'undefined' && TextManager.isCyberMode();
+    const isCyberMode = typeof TextManager !== 'undefined' && TextManager.isCyberMode();
+    const charInventory = Array.isArray(character.inventory) ? character.inventory : [];
+    const partyInventory = Array.isArray(this.engine?.party?.inventory)
+      ? this.engine.party.inventory
+      : [];
+
+    const renderedSlots = await Promise.all(
+      slots.map(async (slot) => {
+        const rawItem = equipment[slot.key];
+        let resolvedItem: any = rawItem;
+
+        // Resolve string IDs from inventory or IndexedDB entity catalog
+        if (typeof rawItem === 'string') {
+          const fromInv =
+            charInventory.find((i: any) => i && (i.id === rawItem || i.templateId === rawItem)) ||
+            partyInventory.find((i: any) => i && (i.id === rawItem || i.templateId === rawItem));
+          if (fromInv) {
+            resolvedItem = fromInv;
+          } else if (!rawItem.startsWith('item_')) {
+            try {
+              const storeName =
+                slot.key === 'weapon'
+                  ? Storage.WEAPON_STORE
+                  : slot.key === 'armor' || slot.key === 'shield'
+                    ? Storage.ARMOR_STORE
+                    : Storage.ACCESSORY_STORE;
+              const fromDb = await Storage.getEntity(storeName, rawItem);
+              if (fromDb) {
+                resolvedItem = fromDb;
+              }
+            } catch {
+              // Ignore catalog lookup miss
+            }
+          }
+        }
 
         // Get contextual item name using TerminologyUtils if available
-        let itemName = 'None';
+        let itemName = isCyberMode ? '(Uninstalled)' : 'None';
         let digitalInfo = '';
 
-        if (item) {
-          if (typeof item === 'string') {
-            itemName = item;
+        if (resolvedItem) {
+          if (typeof resolvedItem === 'string') {
+            itemName = resolvedItem.startsWith('item_')
+              ? isCyberMode
+                ? slot.cyberFallback
+                : slot.legacyFallback
+              : resolvedItem;
           } else if (typeof TerminologyUtils !== 'undefined') {
-            itemName = TerminologyUtils.getContextualName(item);
+            itemName = TerminologyUtils.getContextualName(resolvedItem);
           } else {
-            itemName = item.name || 'Unknown';
+            itemName = resolvedItem.name || 'Unknown';
           }
 
           // Add digital classification in cyber mode
-          if (isCyberMode && typeof item === 'object') {
-            if (item.digitalClassification) {
-              digitalInfo = `<span class="digital-classification">[${item.digitalClassification}]</span>`;
-            } else if (item.programClass) {
-              digitalInfo = `<span class="program-class">[${item.programClass}]</span>`;
-            } else if (item.encryptionLevel) {
-              digitalInfo = `<span class="encryption-level">[${item.encryptionLevel}]</span>`;
+          if (isCyberMode && typeof resolvedItem === 'object') {
+            if (resolvedItem.digitalClassification) {
+              digitalInfo = `<span class="digital-classification">[${resolvedItem.digitalClassification}]</span>`;
+            } else if (resolvedItem.programClass) {
+              digitalInfo = `<span class="program-class">[${resolvedItem.programClass}]</span>`;
+            } else if (resolvedItem.encryptionLevel) {
+              digitalInfo = `<span class="encryption-level">[${resolvedItem.encryptionLevel}]</span>`;
             }
           }
-        } else {
-          itemName = isCyberMode ? '(Uninstalled)' : 'None';
         }
 
         // Get contextual slot name and icon
@@ -2406,7 +3011,9 @@ export class UI {
                 </div>
             `;
       })
-      .join('');
+    );
+
+    return renderedSlots.join('');
   }
 
   /**
@@ -2770,7 +3377,6 @@ export class UI {
    * Get character location string
    */
   getCharacterLocation(character: any) {
-    // For now, simple location logic - can be enhanced later
     if (character.location) {
       if (character.location.dungeon) {
         const { floor, x, y } = character.location;
@@ -2787,8 +3393,30 @@ export class UI {
           : 'Town')
       );
     }
+
+    // Derive live location from active party and dungeon state
+    const inActiveParty = this.engine?.party?.members?.some((m: any) => m.id === character.id);
+    if (inActiveParty) {
+      const state = this.engine?.gameState?.currentState;
+      if (state === 'playing' || state === 'combat') {
+        const floor = this.engine?.dungeon?.currentFloor || 1;
+        const dungeonName =
+          typeof TextManager !== 'undefined'
+            ? TextManager.getText('dungeon', 'Dungeon')
+            : 'Dungeon';
+        return `${dungeonName} · Floor ${floor}`;
+      }
+      const townLabel =
+        typeof TextManager !== 'undefined' ? TextManager.getText('town', 'Town') : 'Town';
+      return `${townLabel} (Active Squad)`;
+    }
+
+    if (character.lastKnownLocation && String(character.status || '').toLowerCase() === 'lost') {
+      return `Lost (${character.lastKnownLocation})`;
+    }
+
     return typeof TextManager !== 'undefined'
-      ? TextManager.getText('character_location_town')
+      ? TextManager.getText('character_location_town', 'Town')
       : 'Town';
   }
 
@@ -5352,7 +5980,7 @@ export class UI {
 
     if (statusBtn) {
       statusBtn.addEventListener('click', () => {
-        (this.characterUI as any).showCharacterRoster();
+        this.showCharacterRoster();
       });
     }
   }
@@ -5725,6 +6353,9 @@ export class UI {
         `;
 
     document.body.appendChild(modal);
+    requestAnimationFrame(() => {
+      modal.style.opacity = '1';
+    });
 
     // Add event listeners
     modal.querySelector('#cancel-new-game')!.addEventListener('click', () => {

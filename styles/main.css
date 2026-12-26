@@ -706,8 +706,8 @@ body.game-state-combat #control-panel {
   gap: 0.55rem;
 }
 
-.party-header,
-.party-actions {
+#party-display .party-header,
+#party-display .party-actions {
   display: none;
 }
 
@@ -1562,28 +1562,793 @@ body.render-mode-wireframe .combat-monster-visual {
   font-weight: 600;
 }
 
-/* Training Grounds / Roster / Strike Teams / Character Sheet */
+.character-creation-modal .step-content h3 {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  color: var(--ink-primary);
+  margin-bottom: 0.35rem;
+}
+
+.character-creation-modal .step-content > p {
+  color: var(--ink-secondary);
+  font-size: 0.88rem;
+  margin-bottom: 0.5rem;
+}
+
+.race-option h4,
+.class-option h4 {
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  color: var(--ink-primary);
+  margin-bottom: 0.35rem;
+}
+
+.race-description,
+.class-description {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+  margin-bottom: 0.55rem;
+}
+
+.race-modifiers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin-bottom: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+}
+
+.race-abilities,
+.race-restrictions,
+.class-requirements,
+.class-stats {
+  font-size: 0.76rem;
+  color: var(--ink-secondary);
+  line-height: 1.45;
+  margin-top: 0.45rem;
+}
+
+.unavailable-reason {
+  margin-top: 0.5rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--status-danger);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+
+.attribute-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 0.95rem;
+}
+
+.attribute-name {
+  font-family: var(--font-mono);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-secondary);
+}
+
+.attribute-value {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--accent-primary);
+}
+
+.attribute-total {
+  margin-top: 0.9rem;
+  padding: 0.65rem 0.95rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--ink-primary);
+}
+
+.reroll-section {
+  margin-top: 0.9rem;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.reroll-info {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+}
+
+.character-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.1rem;
+  margin-top: 0.8rem;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.form-group label {
+  font-family: var(--font-mono);
+  font-size: 0.76rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-secondary);
+}
+
+.form-group small {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+
+.character-summary,
+.character-confirmation {
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+}
+
+.character-confirmation {
+  display: flex;
+  gap: 1.2rem;
+  align-items: flex-start;
+  margin-top: 0.85rem;
+}
+
+.portrait-placeholder {
+  width: 68px;
+  height: 68px;
+  border-radius: var(--radius-md);
+  display: grid;
+  place-items: center;
+  font-size: 2rem;
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline-strong);
+  flex-shrink: 0;
+}
+
+.character-confirmation .character-details {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.character-confirmation .character-details h4 {
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  color: var(--accent-primary);
+}
+
+.calculated-stats {
+  display: flex;
+  gap: 1.25rem;
+  flex-wrap: wrap;
+  margin-top: 0.35rem;
+  font-size: 0.85rem;
+}
+
+/* Training Grounds / Roster / Strike Teams / Character Sheet / Temple */
 .training-modal .modal-content,
 .roster-modal .modal-content,
 .character-sheet-modal .modal-content,
-.trading-post-modal .modal-content {
-  width: min(920px, 95vw);
+.trading-post-modal .modal-content,
+.temple-modal .modal-content {
+  width: min(940px, 95vw);
+}
+
+.training-grounds-interface,
+.strike-team-management,
+.character-detail-interface,
+.temple-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.training-header,
+.manifest-header {
+  border-bottom: 1px solid var(--hairline-subtle);
+  padding-bottom: 0.85rem;
+}
+
+.training-title,
+.manifest-title {
+  font-family: var(--font-display);
+  font-size: 1.45rem;
+  font-weight: 700;
+  color: var(--ink-primary);
+}
+
+.training-subtitle,
+.manifest-subtitle {
+  font-size: 0.88rem;
+  color: var(--ink-secondary);
+  margin-top: 0.25rem;
 }
 
 .training-actions,
 .training-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
   gap: 0.9rem;
-  margin-top: 1rem;
+  margin-top: 0.4rem;
 }
 
-.strike-teams-container,
-.roster-grid {
+.training-actions .action-btn.large {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  text-align: left;
+  padding: 1rem 1.1rem;
+  border-radius: var(--radius-md);
+  min-height: 78px;
+}
+
+.training-actions .btn-icon {
+  font-size: 1.45rem;
+  flex-shrink: 0;
+}
+
+.training-actions .btn-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.training-actions .btn-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 0.96rem;
+}
+
+.training-actions .btn-desc {
+  font-size: 0.78rem;
+  opacity: 0.82;
+}
+
+.party-status-section {
+  padding: 1rem 1.15rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.party-status-section h3 {
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  color: var(--accent-primary);
+}
+
+.party-status-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.85rem;
+  flex-wrap: wrap;
+}
+
+.training-footer,
+.manifest-actions,
+.character-detail-footer,
+.temple-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  padding-top: 0.85rem;
+  border-top: 1px solid var(--hairline-subtle);
+}
+
+/* Strike Team Manifest Grids & Cards */
+.teams-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.camping-teams-section h3,
+.in-town-teams-section h3,
+.lost-teams-section h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
+  color: var(--accent-primary);
+  margin-bottom: 0.65rem;
+}
+
+.strike-teams-container {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.roster-interface {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.roster-header {
+  padding-bottom: 0.5rem;
+  border-bottom: 1px solid var(--hairline-subtle);
+}
+
+.roster-subtitle {
+  font-size: 0.9rem;
+  color: var(--ink-secondary);
+}
+
+.strike-team-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+}
+
+.strike-team-header {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  font-weight: 600;
+  color: var(--accent-primary);
+}
+
+.strike-team-members {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 0.75rem;
+}
+
+.roster-footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--hairline-subtle);
+}
+
+.roster-grid,
+.camping-teams-grid,
+.in-town-teams-grid,
+.lost-teams-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(310px, 1fr));
   gap: 0.9rem;
-  margin-top: 0.85rem;
+}
+
+.no-parties {
+  font-size: 0.84rem;
+  color: var(--ink-muted);
+  padding: 0.75rem 0.95rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  border: 1px dashed var(--hairline-subtle);
+}
+
+.party-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.party-card .party-header {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding-bottom: 0.55rem;
+  border-bottom: 1px solid var(--hairline-subtle);
+}
+
+.party-card .party-header h4 {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--font-display);
+  font-size: 0.96rem;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.party-status {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 0.18rem 0.5rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+  color: var(--ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.party-status.camping {
+  color: var(--accent-primary);
+  border-color: color-mix(in srgb, var(--accent-primary) 45%, transparent);
+}
+
+.party-status.lost {
+  color: var(--status-danger);
+  border-color: color-mix(in srgb, var(--status-danger) 45%, transparent);
+}
+
+.party-card .party-info {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  font-size: 0.83rem;
+  color: var(--ink-secondary);
+}
+
+.party-card .party-info strong {
+  color: var(--ink-primary);
+}
+
+.party-location {
+  margin-top: 0.25rem;
+  padding: 0.4rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-primary);
+}
+
+.party-card .party-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--hairline-subtle);
+}
+
+.party-card .resume-party-btn {
+  flex: 1;
+  background: var(--accent-primary);
+  color: var(--accent-primary-text);
+  border-color: transparent;
+}
+
+.party-card .delete-party-btn {
+  background: var(--surface-inset);
+  color: var(--status-danger);
+  border-color: color-mix(in srgb, var(--status-danger) 35%, transparent);
+}
+
+/* Temple / Restoration Center */
+.temple-shell {
+  gap: 0.85rem;
+}
+
+.temple-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  padding: 0.78rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline);
+}
+
+.temple-gold {
+  font-family: var(--font-mono);
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--accent-warm);
+}
+
+.temple-feedback {
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--accent-primary-soft);
+  border: 1px solid var(--accent-primary);
+  font-size: 0.84rem;
+  color: var(--ink-primary);
+}
+
+.temple-feedback.is-error {
+  background: color-mix(in srgb, var(--status-danger) 14%, var(--surface-inset));
+  border-color: var(--status-danger);
+}
+
+.temple-rest-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 0.75rem;
+}
+
+.temple-rest-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 0.65rem;
+  padding: 0.85rem 1rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+}
+
+.temple-rest-card h4 {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  color: var(--ink-primary);
+}
+
+.temple-rest-card p {
+  font-size: 0.8rem;
+  color: var(--ink-secondary);
+  line-height: 1.38;
+}
+
+.temple-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.temple-roster h3 {
+  font-family: var(--font-display);
+  font-size: 0.92rem;
+  color: var(--accent-primary);
+}
+
+.temple-hero-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  padding: 0.62rem 0.9rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline-subtle);
+}
+
+.temple-hero-info {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 210px;
+  flex: 1;
+}
+
+.temple-hero-icon {
+  font-size: 1.25rem;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+}
+
+.temple-hero-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.temple-hero-name {
+  font-weight: 600;
+  color: var(--ink-primary);
+  font-size: 0.9rem;
+}
+
+.temple-hero-stats {
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: var(--ink-secondary);
+}
+
+.temple-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* Character Detail Sheet */
+.character-detail-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--hairline-subtle);
+}
+
+.character-detail-title {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.character-detail-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: var(--radius-md);
+  display: grid;
+  place-items: center;
+  font-size: 1.5rem;
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline);
+}
+
+.character-detail-name {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  color: var(--ink-primary);
+  margin: 0;
+}
+
+.character-detail-subtitle {
+  font-size: 0.85rem;
+  color: var(--ink-secondary);
+}
+
+.character-detail-status {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.status-badge,
+.location-badge {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.28rem 0.65rem;
+  border-radius: var(--radius-pill);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline);
+  color: var(--ink-primary);
+}
+
+.status-badge.status-ok,
+.status-badge.status-alive {
+  color: var(--status-healthy);
+  border-color: color-mix(in srgb, var(--status-healthy) 45%, transparent);
+}
+
+.status-badge.status-unconscious,
+.status-badge.status-poisoned {
+  color: var(--status-warning);
+  border-color: color-mix(in srgb, var(--status-warning) 45%, transparent);
+}
+
+.status-badge.status-dead,
+.status-badge.status-ashes,
+.status-badge.status-lost {
+  color: var(--status-danger);
+  border-color: color-mix(in srgb, var(--status-danger) 45%, transparent);
+}
+
+.character-detail-content {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.character-detail-section {
+  padding: 0.95rem 1.05rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline-subtle);
+}
+
+.character-detail-section h3 {
+  font-family: var(--font-display);
+  font-size: 0.94rem;
+  color: var(--accent-primary);
+  margin-bottom: 0.65rem;
+}
+
+.health-exp-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 0.85rem;
+}
+
+.health-label,
+.exp-label,
+.sp-label {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink-secondary);
+  margin-bottom: 0.3rem;
+}
+
+.exp-value,
+.sp-value {
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  font-weight: 600;
+  color: var(--ink-primary);
+}
+
+.hp-indicator {
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-inset);
+  overflow: hidden;
+  margin-bottom: 0.3rem;
+}
+
+.hp-bar {
+  height: 100%;
+  background: var(--status-healthy);
+  transition: width 220ms var(--ease-out);
+}
+
+.hp-indicator.wounded .hp-bar {
+  background: var(--status-warning);
+}
+
+.hp-indicator.critical .hp-bar {
+  background: var(--status-danger);
+}
+
+.equipment-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.65rem;
+}
+
+.equipment-item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.22rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+}
+
+.equipment-slot {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-secondary);
+}
+
+.equipment-name {
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: var(--ink-primary);
 }
 
 .character-sheet-grid {
@@ -1705,12 +2470,69 @@ body.render-mode-wireframe .combat-monster-visual {
   flex-shrink: 0;
 }
 
+/* Dungeon Entrance Confirmation Modal */
+.dungeon-entrance-modal .modal-content {
+  width: min(780px, 94vw);
+}
+
+.dungeon-entrance-confirmation {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.entrance-message {
+  font-size: 0.88rem;
+  color: var(--ink-secondary);
+}
+
+.party-composition h3 {
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  color: var(--accent-primary);
+  margin-bottom: 0.6rem;
+}
+
+.party-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+  gap: 0.7rem;
+}
+
+.party-cards-grid .character-roster-card {
+  padding: 0.75rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  border: 1px solid var(--hairline);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.entrance-warning {
+  padding: 0.65rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--surface-inset);
+  border: 1px solid var(--hairline-subtle);
+  font-size: 0.82rem;
+  color: var(--status-warning);
+}
+
+.dungeon-entrance-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.65rem;
+  margin-top: 0.95rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--hairline-subtle);
+}
+
 /* Game Menu & Confirmation Modals */
 .game-menu-modal .modal-content,
 .confirmation-modal .modal-content,
 .party-setup-modal .modal-content,
-.post-combat-modal .modal-content,
-.dungeon-entrance-modal .modal-content {
+.post-combat-modal .modal-content {
   width: min(480px, 92vw);
 }
 

@@ -850,8 +850,8 @@ export class Equipment {
     // Store previous item
     const previousItem = character.equipment[slot];
 
-    // Equip new item
-    character.equipment[slot] = item.id;
+    // Equip new item (store full instance object so name, damage, and AC bonuses are preserved)
+    character.equipment[slot] = item;
 
     // Recalculate character stats if needed
     if ((character as any).recalculateStats) {
@@ -903,9 +903,10 @@ export class Equipment {
     if (character.equipment) {
       for (const item of Object.values(character.equipment)) {
         if (item) {
-          const itemId = typeof item === 'string' ? item : item;
           const itemData =
-            (await this.getItemFromStorage(itemId)) || (await this.getItemByName(itemId));
+            typeof item === 'string'
+              ? (await this.getItemFromStorage(item)) || (await this.getItemByName(item))
+              : item;
           if (itemData && itemData.weight) {
             totalWeight += itemData.weight;
           }
@@ -1008,9 +1009,10 @@ export class Equipment {
     if (character.equipment) {
       for (const [slot, item] of Object.entries(character.equipment)) {
         if (item) {
-          const itemId = typeof item === 'string' ? item : item;
           const itemData =
-            (await this.getItemFromStorage(itemId)) || (await this.getItemByName(itemId));
+            typeof item === 'string'
+              ? (await this.getItemFromStorage(item)) || (await this.getItemByName(item))
+              : item;
           summary[slot] = itemData ?? null;
         }
       }
@@ -1066,6 +1068,7 @@ export class Equipment {
 
     const instance: EquipmentItem = {
       ...itemData,
+      templateId: itemData.id,
       id: `item_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
       state:
         options.state ||

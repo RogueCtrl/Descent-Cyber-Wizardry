@@ -54,6 +54,9 @@ export class AdvancedCharacterSheet {
 
     const modal = document.createElement('div');
     modal.className = 'modal character-sheet-modal cyber-interface';
+    requestAnimationFrame(() => {
+      modal.style.opacity = '1';
+    });
     modal.innerHTML = `
             <div class="modal-content character-sheet-container">
                 <div class="character-sheet-header">

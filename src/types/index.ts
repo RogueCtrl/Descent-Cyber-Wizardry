@@ -54,7 +54,7 @@ export interface CharacterData {
   status: CharacterStatus;
   age: number;
   alignment: string;
-  equipment: Record<string, string | null>;
+  equipment: Record<string, EquipmentItem | string | null>;
   inventory: string[];
   memorizedSpells: MemorizedSpells;
   conditions: ConditionInstance[];

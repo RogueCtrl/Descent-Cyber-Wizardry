@@ -629,6 +629,9 @@ export class Engine {
         isInTownCamp = true;
       }
 
+      // Remember campId so we can clean up the consumed camp record after resumption
+      const consumedCampId = party.campId || null;
+
       // Clear the camp reference from the party (only if it had a camp)
       if (party.campId) {
         party.clearCamp();
@@ -645,9 +648,11 @@ export class Engine {
       await party.save();
 
       // Handle the current active party before switching
-      if (this.party) {
+      if (this.party && this.party.id !== party.id) {
         // Check if current party is temporary (marked with _isTemporary flag)
-        const isTemporaryParty = this.party!._isTemporary;
+        const isTemporaryParty =
+          this.party!._isTemporary ||
+          (this.party!.members.length === 0 && this.party!.name === 'Temporary Party');
 
         if (isTemporaryParty) {
           // Actively delete the temporary party from database if it was saved
@@ -666,6 +671,7 @@ export class Engine {
           const isLegacyOrphan =
             this.party!.members.length === 0 &&
             (this.party!.name === 'Unnamed Party' ||
+              this.party!.name === 'Temporary Party' ||
               !this.party!.name ||
               this.party!.name.trim() === '');
 
@@ -694,11 +700,21 @@ export class Engine {
       Storage.setActiveParty(party.id);
       this.party = party;
 
+      // Clean up the consumed camp entry from IndexedDB now that party is restored
+      if (consumedCampId) {
+        try {
+          await Storage.deleteCampFromDB(consumedCampId);
+        } catch (cleanupErr: any) {
+          console.warn('Failed to delete consumed camp record:', cleanupErr?.message);
+        }
+      }
+
       if (isInTownCamp) {
-        // Party was camping in town - keep them in town
-        // Only set state if not already in town to avoid transition error
+        // Party was camping in town - keep them in town and refresh Town Hub
         if (this.gameState!.currentState !== 'town') {
           this.gameState!.setState('town');
+        } else {
+          await this.ui!.showTown(this.party as any);
         }
         this.ui!.updatePartyDisplay(this.party);
         this.ui!.addMessage(
@@ -707,39 +723,68 @@ export class Engine {
         );
       } else {
         // Party was camping in dungeon - restore dungeon state and enter dungeon
-        const positionData = await Storage.loadPartyPosition(party.id);
+        const positionData = (await Storage.loadPartyPosition(party.id)) as any;
 
-        // NEW: Restore full dungeon layout if available in the resume result
-        if (resumeResult.dungeonData) {
-          console.log('Restoring procedural dungeon layout from save...');
+        // Restore full procedural dungeon layout if available in the resume result
+        if (resumeResult?.dungeonData) {
+          console.log('Restoring procedural dungeon layout from camp save...');
           this.dungeon!.loadFromSave(resumeResult.dungeonData);
         } else {
-          console.warn(
-            'No dungeon layout found in save - dungeon will be Regenerated (seed may not match).'
+          console.log('Falling back to shared dungeon database for camp resume...');
+          await this.dungeon!.loadFromDatabase(
+            resumeResult?.location?.dungeonId || 'corrupted_network',
+            party.id
           );
         }
 
+        // Restore exact floor, position, and direction from positionData or camp location fallback
+        const fallbackLoc = resumeResult?.location || {};
+        const restoredFloor = positionData?.currentFloor ?? fallbackLoc.currentFloor ?? 1;
+        const restoredX = positionData?.playerX ?? fallbackLoc.playerX ?? 1;
+        const restoredY = positionData?.playerY ?? fallbackLoc.playerY ?? 1;
+        const restoredDirection = positionData?.playerDirection ?? fallbackLoc.playerDirection ?? 0;
+
+        this.dungeon!.currentFloor = restoredFloor;
+        this.dungeon!.playerX = restoredX;
+        this.dungeon!.playerY = restoredY;
+        this.dungeon!.playerDirection = restoredDirection;
         if (positionData) {
-          // Restore dungeon state (position, direction, etc)
-          this.dungeon!.currentFloor = (positionData as any).currentFloor;
-          this.dungeon!.playerX = (positionData as any).playerX;
-          this.dungeon!.playerY = (positionData as any).playerY;
-          this.dungeon!.playerDirection = (positionData as any).playerDirection;
-          this.dungeon!.testMode = (positionData as any).testMode;
-          this.dungeon!.discoveredSecrets = new Set((positionData as any).discoveredSecrets || []);
-          this.dungeon!.disarmedTraps = new Set((positionData as any).disarmedTraps || []);
-          this.dungeon!.usedSpecials = new Set((positionData as any).usedSpecials || []);
-
-          console.log(
-            `Restored party to floor ${(positionData as any).currentFloor} at (${(positionData as any).playerX}, ${(positionData as any).playerY})`
-          );
+          this.dungeon!.testMode = positionData.testMode ?? false;
+          this.dungeon!.discoveredSecrets = new Set(positionData.discoveredSecrets || []);
+          this.dungeon!.disarmedTraps = new Set(positionData.disarmedTraps || []);
+          this.dungeon!.usedSpecials = new Set(positionData.usedSpecials || []);
         }
+
+        // Hydrate currentFloorData so 3D viewport and movement use the exact floor
+        if (!this.dungeon!.floors.has(restoredFloor)) {
+          this.dungeon!.initializeFloor(restoredFloor);
+        }
+        this.dungeon!.currentFloorData = this.dungeon!.floors.get(restoredFloor) ?? null;
+        if (typeof (this.dungeon as any).hydrateEncounters === 'function') {
+          (this.dungeon as any).hydrateEncounters();
+        }
+
+        // Ensure current tile is marked explored for the automap
+        this.dungeon!.markExplored(restoredX, restoredY, 1);
+
+        // Sync engine player state
+        const directionNames = ['north', 'east', 'south', 'west'];
+        if (this.player) {
+          this.player.currentFloor = restoredFloor;
+          this.player.position.x = restoredX;
+          this.player.position.y = restoredY;
+          this.player.position.facing = directionNames[restoredDirection] || 'north';
+        }
+
+        console.log(
+          `Restored party to floor ${restoredFloor} at (${restoredX}, ${restoredY}) facing ${restoredDirection}`
+        );
 
         // Switch to dungeon state
         this.gameState!.setState('playing');
         this.ui!.updatePartyDisplay(this.party);
         this.ui!.addMessage(
-          `${party.name || 'Your party'} resumes exploration from their camp...`,
+          `${party.name || 'Your party'} resumes exploration from floor ${restoredFloor}...`,
           'success'
         );
       }
@@ -1037,21 +1082,30 @@ export class Engine {
         this.ui!.hideTown();
         this.ui!.hideTrainingGrounds();
         this.ui!.hideCharacterCreation();
+        this.ui!.hideStrikeTeamManagement?.();
+        this.ui!.hideTemple?.();
         this.ui!.showTitleScreen(this.party);
         break;
 
       case 'town':
+        this.ui!.hideTrainingGrounds();
+        this.ui!.hideCharacterCreation();
+        this.ui!.hideTemple?.();
         this.ui!.showTown(this.party as any);
         this.ui!.updatePartyDisplay(this.party);
         break;
 
       case 'training-grounds':
         this.ui!.hideTown();
+        this.ui!.hideCharacterCreation();
+        this.ui!.hideTemple?.();
         this.ui!.showTrainingGrounds();
         this.ui!.updatePartyDisplay(this.party);
         break;
 
       case 'character-creation':
+        this.ui!.hideTrainingGrounds();
+        this.ui!.hideTown();
         this.ui!.showCharacterCreation();
         break;
 
@@ -1060,6 +1114,8 @@ export class Engine {
         this.ui!.hideCharacterCreation();
         this.ui!.hideTown();
         this.ui!.hideTrainingGrounds();
+        this.ui!.hideStrikeTeamManagement?.();
+        this.ui!.hideTemple?.();
         this.ui!.updatePartyDisplay(this.party);
 
         // Initialize dungeon exploration interface
@@ -1644,7 +1700,9 @@ export class Engine {
         }
 
         this.party!.returnToTown();
-        await this.party!.save();
+        if (!this.party!._isTemporary) {
+          await this.party!.save();
+        }
       }
 
       // Switch to town state
@@ -1997,56 +2055,83 @@ export class Engine {
     console.log('Character created:', character);
 
     try {
-      // NEW: Use TeamAssignmentService for automatic team assignment (Agents Always Part of Teams)
+      // Assign new character to active team (if room) or a Reserve Strike Team
       console.log('Assigning new character to Strike Team...');
       const assignedTeam = await TeamAssignmentService.assignCharacterToTeam(character);
+      const assignedTeamId = (assignedTeam as any).id;
 
-      // Add character to current active party for immediate gameplay
-      if (this.party!.addMember(character)) {
-        // Ensure character is linked to the assigned team
-        character.partyId = (assignedTeam as any).id;
+      // Ensure character is linked to the assigned team and persisted
+      character.partyId = assignedTeamId;
+      await Storage.saveCharacter(character);
 
-        // Update party member list to match the assigned team
-        if (this.party!.id !== (assignedTeam as any).id) {
-          console.log(
-            `Switching active party from ${this.party!.id} to ${(assignedTeam as any).id}`
-          );
-          // Load the assigned team as the new active party
-          const partyData = await Storage.loadParty((assignedTeam as any).id);
-          if (partyData) {
-            // Create a proper Party instance from the loaded data
-            this.party = new Party();
-            this.party!.loadFromSave(partyData);
-            if (!this.party!.addMember(character)) {
-              console.warn('Character was already in the assigned team');
-            }
-          }
+      const shouldAdoptAssignedTeam =
+        !this.party ||
+        this.party.size === 0 ||
+        this.party._isTemporary ||
+        this.party.id === assignedTeamId;
+
+      if (shouldAdoptAssignedTeam) {
+        const loadedParty = await Party.load(assignedTeamId);
+        if (loadedParty) {
+          this.party = loadedParty;
         }
-
-        // Save the updated party
-        try {
-          await this.party!.save();
-          console.log(`Party ${this.party!.id} saved with updated member list`);
-        } catch (error: any) {
-          console.error('Failed to save party:', error);
+        if (this.party && !this.party.members.some((m) => m.id === character.id)) {
+          this.party.addMember(character);
         }
-
+        if (this.party) {
+          this.party._isTemporary = false;
+          Storage.setActiveParty(this.party.id);
+          await this.party.save();
+        }
         this.ui!.addMessage(
-          `${character.name} the ${character.race} ${character.class} has been assigned to Strike Team: ${(assignedTeam as any).name}!`
+          `${character.name} the ${character.race} ${character.class} has joined ${(assignedTeam as any).name || this.party?.name || 'your party'}!`,
+          'success'
         );
-        this.eventSystem!.emit('party-update');
-
-        // Return to training grounds
-        this.gameState!.setState('training-grounds');
       } else {
-        this.ui!.addMessage('Party is full! Cannot add more characters.');
-        this.gameState!.setState('training-grounds');
+        // Active party was already full (4/4); character was saved to a Reserve Squad
+        this.ui!.addMessage(
+          `${character.name} the ${character.race} ${character.class} joined reserve squad "${(assignedTeam as any).name}" (active party is full).`,
+          'success'
+        );
       }
+
+      this.eventSystem!.emit('party-update');
+
+      // Return to training grounds
+      this.gameState!.setState('training-grounds');
     } catch (error: any) {
       console.error('Failed to assign character to Strike Team:', error);
-      this.ui!.addMessage('Failed to assign character to Strike Team. Please try again.');
+      this.ui!.addMessage('Failed to assign character to Strike Team. Please try again.', 'error');
       this.gameState!.setState('training-grounds');
     }
+  }
+
+  /**
+   * Recruit a balanced 4-hero starter squad right inside Town Hub (e.g., after camping another team)
+   */
+  async createQuickSquadInTown(): Promise<void> {
+    const isCyber = TextManager.isCyberMode();
+    const suffix = Math.floor(10 + Math.random() * 89);
+    const partyName = isCyber ? `Vanguard-${suffix}` : `Company ${suffix}`;
+
+    const freshParty = new Party();
+    freshParty.name = partyName;
+    freshParty._isTemporary = false;
+    freshParty.returnToTown();
+    this.party = freshParty;
+
+    await this.generateQuickStartParty();
+    await this.party.save();
+    Storage.setActiveParty(this.party.id);
+
+    this.ui!.updatePartyDisplay(this.party);
+    this.ui!.addMessage(
+      isCyber
+        ? `${partyName} assembled and standing by in Hub.`
+        : `${partyName} assembled and ready in Town.`,
+      'success'
+    );
+    await this.ui!.showTown(this.party as any);
   }
 
   /**
@@ -2100,6 +2185,14 @@ export class Engine {
         }
         break;
 
+      case 'temple':
+        if (this.party && this.party.size > 0) {
+          this.ui!.showTemple(this.party);
+        } else {
+          this.ui!.addMessage('Party required to visit the sanctuary.');
+        }
+        break;
+
       default:
         this.ui!.addMessage(`${location} is not yet implemented.`);
     }
@@ -2121,7 +2214,7 @@ export class Engine {
         break;
 
       case 'view-party':
-        this.ui!.addMessage('Party stats viewing not yet implemented.');
+        this.ui!.showCharacterRoster();
         break;
 
       default:
@@ -2148,10 +2241,19 @@ export class Engine {
       return { valid: false, reason: 'No party exists. Create characters first.' };
     }
 
-    // Check party member status
-    const aliveMembers = this.party!.members.filter((member) => member.isAlive);
-    const unconsciousMembers = this.party!.members.filter((member) => member.isUnconscious);
-    const deadMembers = this.party!.members.filter((member) => member.isDead);
+    // Check party member status (normalize casing across systems)
+    const getStatus = (m: any) => String(m.status || 'ok').toLowerCase();
+    const unconsciousMembers = this.party!.members.filter(
+      (member) => getStatus(member) === 'unconscious'
+    );
+    const deadMembers = this.party!.members.filter((member) => {
+      const st = getStatus(member);
+      return !member.isAlive || st === 'dead' || st === 'ashes' || st === 'lost';
+    });
+    const aliveMembers = this.party!.members.filter(
+      (member) =>
+        member.isAlive && !deadMembers.includes(member) && !unconsciousMembers.includes(member)
+    );
 
     console.log('Party status:', {
       alive: aliveMembers.length,
@@ -2164,7 +2266,8 @@ export class Engine {
       console.log('Validation failed: Party has casualties');
       return {
         valid: false,
-        reason: 'Party has casualties and cannot enter the dungeon.',
+        reason:
+          'Party has casualties and cannot enter the dungeon. Visit the Temple to restore them.',
         casualties: [...unconsciousMembers, ...deadMembers],
         survivors: aliveMembers,
       };

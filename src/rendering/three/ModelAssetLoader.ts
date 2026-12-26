@@ -34,32 +34,16 @@ export class ModelAssetLoader {
   private static manifestKeys: Set<string> | null = null;
   private static manifestPromise: Promise<Set<string>> | null = null;
 
+  /**
+   * Optional list of custom `.glb` asset keys present under `public/assets/models/`.
+   * Keeping this bundled statically avoids spurious 403/404 requests when using procedural meshes.
+   */
+  private static readonly BUNDLED_GLB_MODELS: readonly string[] = [];
+
   private static async getManifestKeys(): Promise<Set<string>> {
     if (this.manifestKeys) return this.manifestKeys;
-    if (this.manifestPromise) return this.manifestPromise;
-
-    this.manifestPromise = (async () => {
-      if (typeof window === 'undefined' || typeof window.fetch !== 'function') {
-        this.manifestKeys = new Set();
-        return this.manifestKeys;
-      }
-      try {
-        const res = await window.fetch(`${MODEL_BASE_PATH}manifest.json`, { method: 'GET' });
-        if (!res.ok) {
-          this.manifestKeys = new Set();
-          return this.manifestKeys;
-        }
-        const json = await res.json();
-        const list = Array.isArray(json?.models) ? json.models : [];
-        this.manifestKeys = new Set(list.map((k: string) => this.normalizeKey(String(k))));
-        return this.manifestKeys;
-      } catch {
-        this.manifestKeys = new Set();
-        return this.manifestKeys;
-      }
-    })();
-
-    return this.manifestPromise;
+    this.manifestKeys = new Set(this.BUNDLED_GLB_MODELS.map((k) => this.normalizeKey(k)));
+    return this.manifestKeys;
   }
 
   /**

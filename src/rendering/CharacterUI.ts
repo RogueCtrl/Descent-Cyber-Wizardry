@@ -32,6 +32,8 @@ export class CharacterUI {
     this.stepIndex = 0;
   }
 
+  _keydownHandler: ((e: KeyboardEvent) => void) | null = null;
+
   /**
    * Show character creation modal
    */
@@ -40,10 +42,26 @@ export class CharacterUI {
 
     this.currentStep = 'race';
     this.stepIndex = 0;
+    this.characterData = {};
     this.characterCreator.startCreation();
 
     this.currentModal = this.createModal();
     document.body.appendChild(this.currentModal);
+
+    // Fade modal in (styles/main.css initializes .modal at opacity: 0)
+    requestAnimationFrame(() => {
+      if (this.currentModal) {
+        this.currentModal.style.opacity = '1';
+      }
+    });
+
+    this._keydownHandler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        this.cancelCreation();
+      }
+    };
+    document.addEventListener('keydown', this._keydownHandler);
 
     this.renderCurrentStep();
   }
@@ -70,7 +88,7 @@ export class CharacterUI {
                 </div>
                 <div class="modal-footer">
                     <button id="prev-step" class="btn-secondary" disabled>Previous</button>
-                    <button id="cancel-creation" class="btn-cancel">Cancel</button>
+                    <button id="cancel-creation" class="btn-cancel btn-ghost">Cancel</button>
                     <button id="next-step" class="btn-primary" disabled>Next</button>
                 </div>
             </div>
@@ -138,6 +156,12 @@ export class CharacterUI {
           'Confirmation',
         ];
     stepText.textContent = `Step ${this.stepIndex + 1} of ${this.steps.length}: ${stepNames[this.stepIndex]}`;
+
+    // Reset next button label on non-confirm steps so navigating back restores "Next"
+    if (this.currentStep !== 'confirm') {
+      nextBtn.removeAttribute('data-text-key');
+      nextBtn.textContent = 'Next';
+    }
 
     // Update button states
     prevBtn.disabled = this.stepIndex === 0;
@@ -212,6 +236,14 @@ export class CharacterUI {
             </div>
         `;
 
+    // Restore selected state if user navigated back
+    if (this.characterData.selectedRace) {
+      const existing = container.querySelector(
+        `.race-option[data-race="${this.characterData.selectedRace}"]`
+      );
+      existing?.classList.add('selected');
+    }
+
     // Add click handlers for race selection
     container.querySelectorAll('.race-option').forEach((option) => {
       option.addEventListener('click', () => {
@@ -222,7 +254,13 @@ export class CharacterUI {
 
         // Select this race
         option.classList.add('selected');
-        this.characterData.selectedRace = (option as HTMLElement).dataset.race;
+        const nextRace = (option as HTMLElement).dataset.race;
+        if (nextRace !== this.characterData.selectedRace) {
+          this.characterData.selectedRace = nextRace;
+          // Invalidate previously rolled attributes & class so racial modifiers stay accurate
+          delete this.characterData.attributes;
+          delete this.characterData.selectedClass;
+        }
 
         // Update next button
         this.updateNextButton();
@@ -286,6 +324,7 @@ export class CharacterUI {
       }
       this.characterData.attributes = AttributeRoller.rollAllAttributes();
       this.applyRacialModifiers();
+      delete this.characterData.selectedClass;
       this.renderCurrentStep(); // Re-render to show new attributes
     });
 
@@ -393,6 +432,20 @@ export class CharacterUI {
                 </div>
             </div>
         `;
+
+    // Restore selected state if user navigated back and class is still valid
+    if (
+      this.characterData.selectedClass &&
+      availableClasses.includes(this.characterData.selectedClass)
+    ) {
+      const existing = container.querySelector(
+        `.class-option[data-class="${this.characterData.selectedClass}"]`
+      );
+      existing?.classList.add('selected');
+    } else if (this.characterData.selectedClass) {
+      delete this.characterData.selectedClass;
+      this.updateNextButton();
+    }
 
     // Add click handlers for class selection
     container.querySelectorAll('.class-option:not(.disabled)').forEach((option) => {
@@ -690,6 +743,10 @@ export class CharacterUI {
    * Hide character creation modal
    */
   hideCharacterCreation() {
+    if (this._keydownHandler) {
+      document.removeEventListener('keydown', this._keydownHandler);
+      this._keydownHandler = null;
+    }
     if (this.currentModal) {
       this.currentModal.remove();
       this.currentModal = null;
